@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import com.klinup.app.ui.components.CustomerProfileFormCard
+import com.klinup.app.ui.components.LocalAdaptiveInfo
 import com.klinup.app.ui.components.LocalBottomBarPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.BorderStroke
@@ -30,7 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -415,19 +418,27 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
             }
         }
 
+        val isTablet = LocalAdaptiveInfo.current.isTablet
         if (topTab == CreateTopTab.CLIENT) {
             // ── Inline Nouveau Client Form ─────────────────────────────
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = if (isTablet) 24.dp else 16.dp,
+                    end = if (isTablet) 24.dp else 16.dp,
                     top = 16.dp,
                     bottom = 16.dp + LocalBottomBarPadding.current
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item {
+                    Column(
+                        modifier = Modifier
+                            .then(if (isTablet) Modifier.widthIn(max = 680.dp) else Modifier)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
                     if (clientFeedback != null) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -474,6 +485,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                         selectedSubPlan = newSubPlan,
                         onSubPlanChange = { newSubPlan = it }
                     )
+                    }
                 }
 
                 // Bottom Enregistrer le Client CTA
@@ -522,6 +534,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                         },
                         enabled = !isCreatingClient && newPrenom.isNotBlank() && newNom.isNotBlank(),
                         modifier = Modifier
+                            .then(if (isTablet) Modifier.widthIn(max = 680.dp) else Modifier)
                             .fillMaxWidth()
                             .height(52.dp),
                         shape = RoundedCornerShape(50),
@@ -550,16 +563,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
             }
         } else {
             // ── Nouvelle Commande Form ─────────────────────────────────
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 16.dp,
-                    bottom = 16.dp + LocalBottomBarPadding.current
-                ),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+            val orderLeftItems: LazyListScope.() -> Unit = {
                 if (errorMessage != null) {
                     item {
                         val colors = MaterialTheme.klinUpColors
@@ -873,7 +877,9 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                         }
                     }
                 }
+            }
 
+            val orderRightItems: LazyListScope.() -> Unit = {
                 // ── 3. Options & Paiement ──────────────────────────────
                 item {
                     Surface(
@@ -1770,6 +1776,55 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+
+            if (isTablet) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(0.52f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(
+                            top = 16.dp,
+                            bottom = 16.dp + LocalBottomBarPadding.current
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        orderLeftItems()
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(0.48f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(
+                            top = 16.dp,
+                            bottom = 16.dp + LocalBottomBarPadding.current
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        orderRightItems()
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 16.dp,
+                        bottom = 16.dp + LocalBottomBarPadding.current
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    orderLeftItems()
+                    orderRightItems()
                 }
             }
         }

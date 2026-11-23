@@ -1,6 +1,8 @@
 package com.klinup.app.ui.screens.kpi_detail
 
+import com.klinup.app.ui.components.LocalAdaptiveInfo
 import com.klinup.app.ui.components.TablerIcons
+import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -299,92 +301,122 @@ fun KpiDetailScreen(
         }
 
         // ── Scrollable Body ───────────────────────────────────────────────────
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 10.dp,
-                bottom = 24.dp + navBarBottom
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // 1. Hero Card with Animated Lucide Icon
-            item(key = "hero_${selectedKpi.key}") {
-                AnimatedContent(
-                    targetState = model,
-                    transitionSpec = {
-                        fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-                    },
-                    label = "hero_kpi"
-                ) { ui ->
-                    HeroKpiCard(ui)
-                }
+        val isTablet = LocalAdaptiveInfo.current.isTablet
+        val heroBlock: @Composable () -> Unit = {
+            AnimatedContent(
+                targetState = model,
+                transitionSpec = {
+                    fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                },
+                label = "hero_kpi"
+            ) { ui ->
+                HeroKpiCard(ui)
             }
-
-            // 2. 4-Tile Metrics Grid
-            item(key = "tiles_${selectedKpi.key}") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        model.statTiles.take(2).forEach { tile ->
-                            MetricTile(tile = tile, modifier = Modifier.weight(1f))
-                        }
+        }
+        val tilesBlock: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    model.statTiles.take(2).forEach { tile ->
+                        MetricTile(tile = tile, modifier = Modifier.weight(1f))
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        model.statTiles.drop(2).take(2).forEach { tile ->
-                            MetricTile(tile = tile, modifier = Modifier.weight(1f))
-                        }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    model.statTiles.drop(2).take(2).forEach { tile ->
+                        MetricTile(tile = tile, modifier = Modifier.weight(1f))
                     }
                 }
             }
+        }
+        val chartBlock: @Composable () -> Unit = {
+            AnimatedKpiTrendChartCard(
+                title = model.chartTitle,
+                points = activePoints,
+                primaryColor = if (kc.isDark) model.kind.secondaryColor else model.kind.primaryColor,
+                secondaryColor = model.kind.secondaryColor,
+                chartRange = chartRange,
+                onRangeChange = { newRange ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    chartRange = newRange
+                },
+                selectedIndex = selectedBarIndex,
+                onSelectBar = { idx ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    selectedBarIndex = if (selectedBarIndex == idx) -1 else idx
+                },
+                animTrigger = animKey
+            )
+        }
+        val donutBlock: @Composable () -> Unit = {
+            AnimatedBreakdownCard(
+                title = model.breakdownTitle,
+                centerTop = model.breakdownCenterTop,
+                centerBottom = model.breakdownCenterBottom,
+                slices = model.slices,
+                animTrigger = animKey
+            )
+        }
+        val insightBlock: @Composable () -> Unit = {
+            InsightBannerCard(
+                title = model.insightTitle,
+                message = model.insightMessage,
+                accentColor = if (kc.isDark) model.kind.secondaryColor else model.kind.primaryColor
+            )
+        }
 
-            // 3. Interactive Animated Bar + Line Chart
-            item(key = "chart_${selectedKpi.key}_$chartRange") {
-                AnimatedKpiTrendChartCard(
-                    title = model.chartTitle,
-                    points = activePoints,
-                    primaryColor = if (kc.isDark) model.kind.secondaryColor else model.kind.primaryColor,
-                    secondaryColor = model.kind.secondaryColor,
-                    chartRange = chartRange,
-                    onRangeChange = { newRange ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        chartRange = newRange
-                    },
-                    selectedIndex = selectedBarIndex,
-                    onSelectBar = { idx ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedBarIndex = if (selectedBarIndex == idx) -1 else idx
-                    },
-                    animTrigger = animKey
-                )
+        if (isTablet) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.45f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp + navBarBottom),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item(key = "hero_${selectedKpi.key}") { heroBlock() }
+                    item(key = "tiles_${selectedKpi.key}") { tilesBlock() }
+                    item(key = "insight_${selectedKpi.key}") { insightBlock() }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.55f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp + navBarBottom),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item(key = "chart_${selectedKpi.key}_$chartRange") { chartBlock() }
+                    item(key = "donut_${selectedKpi.key}") { donutBlock() }
+                }
             }
-
-            // 4. Animated Donut + Breakdown Bars
-            item(key = "donut_${selectedKpi.key}") {
-                AnimatedBreakdownCard(
-                    title = model.breakdownTitle,
-                    centerTop = model.breakdownCenterTop,
-                    centerBottom = model.breakdownCenterBottom,
-                    slices = model.slices,
-                    animTrigger = animKey
-                )
-            }
-
-            // 5. Contextual Business Insight
-            item(key = "insight_${selectedKpi.key}") {
-                InsightBannerCard(
-                    title = model.insightTitle,
-                    message = model.insightMessage,
-                    accentColor = if (kc.isDark) model.kind.secondaryColor else model.kind.primaryColor
-                )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 10.dp,
+                    bottom = 24.dp + navBarBottom
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(key = "hero_${selectedKpi.key}") { heroBlock() }
+                item(key = "tiles_${selectedKpi.key}") { tilesBlock() }
+                item(key = "chart_${selectedKpi.key}_$chartRange") { chartBlock() }
+                item(key = "donut_${selectedKpi.key}") { donutBlock() }
+                item(key = "insight_${selectedKpi.key}") { insightBlock() }
             }
         }
     }

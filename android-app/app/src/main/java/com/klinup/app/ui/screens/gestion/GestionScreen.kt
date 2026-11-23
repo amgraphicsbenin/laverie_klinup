@@ -3,7 +3,12 @@ package com.klinup.app.ui.screens.gestion
 import com.klinup.app.ui.components.TablerIcons
 
 import com.klinup.app.ui.components.CustomerProfileFormCard
+import androidx.activity.compose.BackHandler
+import com.klinup.app.ui.components.LocalAdaptiveInfo
 import com.klinup.app.ui.components.LocalBottomBarPadding
+import com.klinup.app.ui.screens.customer_detail.CustomerDetailScreen
+import com.klinup.app.ui.screens.expense_detail.ExpenseDetailScreen
+import com.klinup.app.ui.screens.order_detail.OrderDetailScreen
 import androidx.compose.material.icons.rounded.WifiOff
 import com.klinup.app.data.local.NetworkMonitor
 import com.klinup.app.ui.components.CustomerDeliveryAddressDialog
@@ -175,6 +180,12 @@ private val CancelRed: Color     @Composable get() = MaterialTheme.klinUpColors.
 private enum class GestionTab { COMMANDES, CLIENTS, DEPENSES }
 private enum class OrderQuickFilter { ACTIVES, URGENTES, RETARD }
 private enum class CustomerQuickFilter { TOUS, ABONNES, FIDELITE }
+
+private sealed class GestionDetailTarget {
+    data class Order(val id: String) : GestionDetailTarget()
+    data class Customer(val id: String) : GestionDetailTarget()
+    data class Expense(val id: String) : GestionDetailTarget()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -367,15 +378,27 @@ fun GestionScreen(
     }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val isTablet = LocalAdaptiveInfo.current.isTablet
+    var tabletDetail by remember { mutableStateOf<GestionDetailTarget?>(null) }
+    val handleOrderClick: (String) -> Unit = { id ->
+        if (isTablet) tabletDetail = GestionDetailTarget.Order(id) else onOrderClick(id)
+    }
+    val handleCustomerClick: (String) -> Unit = { id ->
+        if (isTablet) tabletDetail = GestionDetailTarget.Customer(id) else onCustomerClick(id)
+    }
+    val handleExpenseClick: (String) -> Unit = { id ->
+        if (isTablet) tabletDetail = GestionDetailTarget.Expense(id) else onExpenseClick(id)
+    }
+    BackHandler(enabled = isTablet && tabletDetail != null) { tabletDetail = null }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(PageBg)
     ) {
+        val listPane: @Composable (Modifier) -> Unit = { paneModifier ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
+            modifier = paneModifier
                 .padding(top = statusBarTop + 10.dp)
         ) {
             // ── Header ────────────────────────────────────────────────────────
@@ -729,7 +752,7 @@ fun GestionScreen(
                                         onCardClick = {
                                             if (!isClosing) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onOrderClick(order.id)
+                                                handleOrderClick(order.id)
                                             }
                                         },
                                         onInvoiceClick = { if (!isClosing) invoiceOrder = order },
@@ -868,7 +891,7 @@ fun GestionScreen(
                         ) { expense ->
                             GestionExpenseCard(
                                 expense = expense,
-                                onClick = { onExpenseClick(expense.id) },
+                                onClick = { handleExpenseClick(expense.id) },
                                 onDeleteClick = { deleteExpenseTarget = expense }
                             )
                         }
@@ -947,7 +970,7 @@ fun GestionScreen(
                                 ordersCount = ordersCount,
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCustomerClick(customer.id)
+                                    handleCustomerClick(customer.id)
                                 }
                             )
                         }
@@ -955,6 +978,100 @@ fun GestionScreen(
                     }
                 }
             }
+        }
+        }
+
+        if (isTablet) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                listPane(
+                    Modifier
+                        .weight(0.44f)
+                        .fillMaxHeight()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(1.dp)
+                        .background(CardBorder)
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(0.56f)
+                        .fillMaxHeight()
+                        .background(PageBg)
+                ) {
+                    when (val detail = tabletDetail) {
+                        is GestionDetailTarget.Order -> {
+                            androidx.compose.runtime.key(detail.id) {
+                                OrderDetailScreen(
+                                    orderId = detail.id,
+                                    onBack = { tabletDetail = null },
+                                    onCustomerClick = { customerId ->
+                                        tabletDetail = GestionDetailTarget.Customer(customerId)
+                                    }
+                                )
+                            }
+                        }
+                        is GestionDetailTarget.Customer -> {
+                            androidx.compose.runtime.key(detail.id) {
+                                CustomerDetailScreen(
+                                    customerId = detail.id,
+                                    onBack = { tabletDetail = null }
+                                )
+                            }
+                        }
+                        is GestionDetailTarget.Expense -> {
+                            androidx.compose.runtime.key(detail.id) {
+                                ExpenseDetailScreen(
+                                    expenseId = detail.id,
+                                    onBack = { tabletDetail = null }
+                                )
+                            }
+                        }
+                        null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = CardWhite,
+                                    border = BorderStroke(1.dp, CardBorder)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = TablerIcons.Search,
+                                            contentDescription = null,
+                                            tint = InkMuted,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        Text(
+                                            text = "Sélectionnez un élément",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = InkPrimary
+                                        )
+                                        Text(
+                                            text = "Touchez une commande, un client ou une dépense dans la liste pour afficher sa fiche détaillée ici.",
+                                            fontSize = 13.sp,
+                                            color = InkMuted,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            listPane(Modifier.fillMaxSize())
         }
     }
 

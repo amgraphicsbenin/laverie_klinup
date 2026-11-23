@@ -1,5 +1,6 @@
 package com.klinup.app.ui.screens.revenue_detail
 
+import com.klinup.app.ui.components.LocalAdaptiveInfo
 import com.klinup.app.ui.components.TablerIcons
 
 import androidx.compose.animation.AnimatedContent
@@ -424,185 +425,239 @@ fun RevenueDetailScreen(
         }
 
         // ── Main Content ──────────────────────────────────────────────────────
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 6.dp,
-                bottom = navBarBottom + 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // 1. Hero CA Card
-            item(key = "hero_ca") {
-                AnimatedContent(
-                    targetState = analytics,
-                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
-                    label = "hero_ca_anim"
-                ) { data ->
-                    RevenueHeroCard(data = data)
-                }
+        val isTablet = LocalAdaptiveInfo.current.isTablet
+        val heroBlock: @Composable () -> Unit = {
+            AnimatedContent(
+                targetState = analytics,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+                label = "hero_ca_anim"
+            ) { data ->
+                RevenueHeroCard(data = data)
             }
-
-            // 2. Advanced KPI Grid (6 tiles)
-            item(key = "stat_grid") {
-                val tiles = listOf(
-                    Triple("Commandes actives", "${dataCountLabel(analytics.ordersCount)}", "Hors ${analytics.cancelledCount} annulée(s)"),
-                    Triple("Panier moyen", KlinUpRepository.formatFcfa(analytics.avgBasket), "Ticket max : ${KlinUpRepository.formatFcfa(analytics.maxTicket)}"),
-                    Triple("Moyenne / jour", KlinUpRepository.formatFcfa(analytics.avgDaily), "Pic : ${analytics.bestDayLabel}"),
-                    Triple("Dépenses période", "-${KlinUpRepository.formatFcfa(analytics.totalExpenses)}", "Résultat net : ${KlinUpRepository.formatFcfa(analytics.netResult)}"),
-                    Triple("Commandes Express", "${analytics.expressCount}", "CA Express : ${KlinUpRepository.formatFcfa(analytics.expressRevenue)}"),
-                    Triple("Clients actifs", "${analytics.uniqueCustomers}", "${analytics.repeatCustomers} fidèles (2+ cmd)")
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    tiles.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            pair.forEach { (title, value, helper) ->
-                                Surface(
-                                    shape = RoundedCornerShape(26.dp),
-                                    color = kc.cardBg,
-                                    border = BorderStroke(1.dp, kc.border),
-                                    modifier = Modifier.weight(1f)
+        }
+        val statGridBlock: @Composable () -> Unit = {
+            val tiles = listOf(
+                Triple("Commandes actives", "${dataCountLabel(analytics.ordersCount)}", "Hors ${analytics.cancelledCount} annulée(s)"),
+                Triple("Panier moyen", KlinUpRepository.formatFcfa(analytics.avgBasket), "Ticket max : ${KlinUpRepository.formatFcfa(analytics.maxTicket)}"),
+                Triple("Moyenne / jour", KlinUpRepository.formatFcfa(analytics.avgDaily), "Pic : ${analytics.bestDayLabel}"),
+                Triple("Dépenses période", "-${KlinUpRepository.formatFcfa(analytics.totalExpenses)}", "Résultat net : ${KlinUpRepository.formatFcfa(analytics.netResult)}"),
+                Triple("Commandes Express", "${analytics.expressCount}", "CA Express : ${KlinUpRepository.formatFcfa(analytics.expressRevenue)}"),
+                Triple("Clients actifs", "${analytics.uniqueCustomers}", "${analytics.repeatCustomers} fidèles (2+ cmd)")
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                tiles.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { (title, value, helper) ->
+                            Surface(
+                                shape = RoundedCornerShape(26.dp),
+                                color = kc.cardBg,
+                                border = BorderStroke(1.dp, kc.border),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = title,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = kc.inkSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = value,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = kc.inkPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = helper,
-                                            fontSize = 11.sp,
-                                            color = kc.inkMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Text(
+                                        text = title,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = kc.inkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = value,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = kc.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = helper,
+                                        fontSize = 11.sp,
+                                        color = kc.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-
-            // 3. Interactive Revenue Evolution Chart
-            item(key = "chart_card") {
-                RevenueEvolutionCard(
-                    buckets = analytics.buckets,
-                    mode = chartMode,
-                    onModeChange = {
-                        chartMode = it
-                        selectedBarIndex = -1
-                    },
-                    selectedIndex = selectedBarIndex,
-                    onSelectBar = { idx ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedBarIndex = if (selectedBarIndex == idx) -1 else idx
-                    }
-                )
-            }
-
-            // 4. Breakdown by Service
-            if (analytics.byService.isNotEmpty()) {
-                item(key = "service_breakdown") {
-                    BreakdownCard(
-                        title = "Répartition par type de service",
-                        icon = TablerIcons.Receipt,
-                        items = analytics.byService
-                    )
+        }
+        val chartBlock: @Composable () -> Unit = {
+            RevenueEvolutionCard(
+                buckets = analytics.buckets,
+                mode = chartMode,
+                onModeChange = {
+                    chartMode = it
+                    selectedBarIndex = -1
+                },
+                selectedIndex = selectedBarIndex,
+                onSelectBar = { idx ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    selectedBarIndex = if (selectedBarIndex == idx) -1 else idx
                 }
-            }
-
-            // 5. Breakdown by Payment Method
-            if (analytics.byPayment.isNotEmpty()) {
-                item(key = "payment_breakdown") {
-                    BreakdownCard(
-                        title = "Répartition par mode de règlement",
-                        icon = TablerIcons.Cash,
-                        items = analytics.byPayment
-                    )
-                }
-            }
-
-            // 6. Breakdown by Weekday
-            if (analytics.byWeekday.isNotEmpty()) {
-                item(key = "weekday_breakdown") {
-                    BreakdownCard(
-                        title = "Performance par jour de la semaine",
-                        icon = TablerIcons.Calendar,
-                        items = analytics.byWeekday
-                    )
-                }
-            }
-
-            // 7. Top Customers on Period
-            if (analytics.topCustomers.isNotEmpty()) {
-                item(key = "top_customers") {
-                    TopCustomersCard(customers = analytics.topCustomers)
-                }
-            }
-
-            // 8. Insight Card
-            item(key = "insight") {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = kc.softBlueBg,
-                    border = BorderStroke(1.dp, kc.softBlueBorder),
-                    modifier = Modifier.fillMaxWidth()
+            )
+        }
+        val insightBlock: @Composable () -> Unit = {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = kc.softBlueBg,
+                border = BorderStroke(1.dp, kc.softBlueBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
+                    Surface(
+                        shape = CircleShape,
+                        color = BrandBlue,
+                        modifier = Modifier.size(34.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = BrandBlue,
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = TablerIcons.Sparkles,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "Synthèse de la période",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = kc.inkPrimary
-                            )
-                            Text(
-                                text = analytics.insightText,
-                                fontSize = 13.sp,
-                                color = kc.inkSecondary,
-                                lineHeight = 18.sp
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = TablerIcons.Sparkles,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Synthèse de la période",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = kc.inkPrimary
+                        )
+                        Text(
+                            text = analytics.insightText,
+                            fontSize = 13.sp,
+                            color = kc.inkSecondary,
+                            lineHeight = 18.sp
+                        )
+                    }
                 }
+            }
+        }
+
+        if (isTablet) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.46f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = navBarBottom + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item(key = "hero_ca") { heroBlock() }
+                    item(key = "stat_grid") { statGridBlock() }
+                    item(key = "insight") { insightBlock() }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.54f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = navBarBottom + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item(key = "chart_card") { chartBlock() }
+                    if (analytics.byService.isNotEmpty()) {
+                        item(key = "service_breakdown") {
+                            BreakdownCard(
+                                title = "Répartition par type de service",
+                                icon = TablerIcons.Receipt,
+                                items = analytics.byService
+                            )
+                        }
+                    }
+                    if (analytics.byPayment.isNotEmpty()) {
+                        item(key = "payment_breakdown") {
+                            BreakdownCard(
+                                title = "Répartition par mode de règlement",
+                                icon = TablerIcons.Cash,
+                                items = analytics.byPayment
+                            )
+                        }
+                    }
+                    if (analytics.byWeekday.isNotEmpty()) {
+                        item(key = "weekday_breakdown") {
+                            BreakdownCard(
+                                title = "Performance par jour de la semaine",
+                                icon = TablerIcons.Calendar,
+                                items = analytics.byWeekday
+                            )
+                        }
+                    }
+                    if (analytics.topCustomers.isNotEmpty()) {
+                        item(key = "top_customers") {
+                            TopCustomersCard(customers = analytics.topCustomers)
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = navBarBottom + 24.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item(key = "hero_ca") { heroBlock() }
+                item(key = "stat_grid") { statGridBlock() }
+                item(key = "chart_card") { chartBlock() }
+                if (analytics.byService.isNotEmpty()) {
+                    item(key = "service_breakdown") {
+                        BreakdownCard(
+                            title = "Répartition par type de service",
+                            icon = TablerIcons.Receipt,
+                            items = analytics.byService
+                        )
+                    }
+                }
+                if (analytics.byPayment.isNotEmpty()) {
+                    item(key = "payment_breakdown") {
+                        BreakdownCard(
+                            title = "Répartition par mode de règlement",
+                            icon = TablerIcons.Cash,
+                            items = analytics.byPayment
+                        )
+                    }
+                }
+                if (analytics.byWeekday.isNotEmpty()) {
+                    item(key = "weekday_breakdown") {
+                        BreakdownCard(
+                            title = "Performance par jour de la semaine",
+                            icon = TablerIcons.Calendar,
+                            items = analytics.byWeekday
+                        )
+                    }
+                }
+                if (analytics.topCustomers.isNotEmpty()) {
+                    item(key = "top_customers") {
+                        TopCustomersCard(customers = analytics.topCustomers)
+                    }
+                }
+                item(key = "insight") { insightBlock() }
             }
         }
     }

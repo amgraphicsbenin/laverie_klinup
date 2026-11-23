@@ -284,7 +284,9 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
             exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160))
         ) {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
                 color = appColors.cardBg,
                 shadowElevation = 0.dp,

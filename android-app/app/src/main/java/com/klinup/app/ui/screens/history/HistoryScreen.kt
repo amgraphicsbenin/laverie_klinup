@@ -2,8 +2,13 @@ package com.klinup.app.ui.screens.history
 
 import com.klinup.app.ui.components.TablerIcons
 
+import androidx.activity.compose.BackHandler
+import com.klinup.app.ui.components.LocalAdaptiveInfo
 import com.klinup.app.ui.components.LocalBottomBarPadding
 import com.klinup.app.ui.components.OrderInvoiceDialog
+import com.klinup.app.ui.screens.customer_detail.CustomerDetailScreen
+import com.klinup.app.ui.screens.order_detail.OrderDetailScreen
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,6 +89,11 @@ private val ChipBg: Color       @Composable get() = MaterialTheme.klinUpColors.c
 
 private enum class HistoryFilter { TOUS, RESTITUEES, ANNULEES }
 
+private sealed class HistoryDetailTarget {
+    data class Order(val id: String) : HistoryDetailTarget()
+    data class Customer(val id: String) : HistoryDetailTarget()
+}
+
 @Composable
 fun HistoryScreen(
     onOrderClick: (String) -> Unit = {}
@@ -137,10 +147,13 @@ fun HistoryScreen(
     }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val isTablet = LocalAdaptiveInfo.current.isTablet
+    var tabletDetail by remember { mutableStateOf<HistoryDetailTarget?>(null) }
+    BackHandler(enabled = isTablet && tabletDetail != null) { tabletDetail = null }
 
+    val listPane: @Composable (Modifier) -> Unit = { paneModifier ->
     Column(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = paneModifier
             .background(PageBg)
             .padding(top = statusBarTop + 10.dp)
     ) {
@@ -432,7 +445,8 @@ fun HistoryScreen(
                         clientName = clientName,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOrderClick(order.id)
+                            if (isTablet) tabletDetail = HistoryDetailTarget.Order(order.id)
+                            else onOrderClick(order.id)
                         },
                         onInvoiceClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -443,6 +457,96 @@ fun HistoryScreen(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
+    }
+    }
+
+    if (isTablet) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PageBg)
+        ) {
+            listPane(
+                Modifier
+                    .weight(0.44f)
+                    .fillMaxHeight()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(1.dp)
+                    .background(CardBorder)
+            )
+            Box(
+                modifier = Modifier
+                    .weight(0.56f)
+                    .fillMaxHeight()
+                    .background(PageBg)
+            ) {
+                when (val detail = tabletDetail) {
+                    is HistoryDetailTarget.Order -> {
+                        androidx.compose.runtime.key(detail.id) {
+                            OrderDetailScreen(
+                                orderId = detail.id,
+                                onBack = { tabletDetail = null },
+                                onCustomerClick = { customerId ->
+                                    tabletDetail = HistoryDetailTarget.Customer(customerId)
+                                }
+                            )
+                        }
+                    }
+                    is HistoryDetailTarget.Customer -> {
+                        androidx.compose.runtime.key(detail.id) {
+                            CustomerDetailScreen(
+                                customerId = detail.id,
+                                onBack = { tabletDetail = null }
+                            )
+                        }
+                    }
+                    null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = CardWhite,
+                                border = BorderStroke(1.dp, CardBorder)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = TablerIcons.History,
+                                        contentDescription = null,
+                                        tint = InkMuted,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                    Text(
+                                        text = "Sélectionnez une commande",
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = "Touchez une commande archivée dans l’historique pour afficher son récapitulatif complet ici.",
+                                        fontSize = 13.sp,
+                                        color = InkMuted,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        listPane(Modifier.fillMaxSize())
     }
 
     invoiceOrder?.let { order ->

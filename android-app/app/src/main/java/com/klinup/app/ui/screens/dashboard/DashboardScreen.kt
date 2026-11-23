@@ -78,6 +78,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import com.klinup.app.ui.components.LocalAdaptiveInfo
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -678,6 +679,9 @@ fun DashboardScreen(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+        val adaptiveInfo = LocalAdaptiveInfo.current
+        val horizontalPad = if (adaptiveInfo.isTablet) 24.dp else 20.dp
+
         LazyColumn(
             state = mainListState,
             modifier = Modifier.fillMaxSize(),
@@ -687,6 +691,174 @@ fun DashboardScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
+            if (adaptiveInfo.isTablet) {
+                // ── 2T. TABLET KPI GRID (4 colonnes en Expanded, 2x2 en Medium) ──
+                item(key = "kpi_grid_tablet", contentType = "kpi_grid") {
+                    if (adaptiveInfo.isExpanded) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPad),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            MonthlyRevenueKpiCard(
+                                amount = AppPreferences.maskAmount(monthlyRevenueText, hideAmounts),
+                                periodLabel = "Mois en cours",
+                                trendText = monthlyTrendText,
+                                hideAmounts = hideAmounts,
+                                onToggleHideAmounts = onToggleAmounts,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onKpiClick("ca_mensuel")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AverageBasketKpiCard(
+                                amount = AppPreferences.maskAmount(averageBasketText, hideAmounts),
+                                subtitle = averageBasketSubtitle,
+                                barRatios = averageBasketBars,
+                                hideAmounts = hideAmounts,
+                                onToggleHideAmounts = onToggleAmounts,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onKpiClick("panier_moyen")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            EncaissementsKpiCard(
+                                amount = AppPreferences.maskAmount(collectedAmountText, hideAmounts),
+                                ratePct = collectionRatePct,
+                                remainingLabel = if (hideAmounts) "Reste : •••••• FCFA" else remainingBalanceLabel,
+                                hideAmounts = hideAmounts,
+                                onToggleHideAmounts = onToggleAmounts,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onKpiClick("encaissements")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            CompletionRateKpiCard(
+                                ratePct = completionRatePct,
+                                rateText = completionRateText,
+                                subtitle = completionSubtitle,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onKpiClick("finalisation")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPad),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                MonthlyRevenueKpiCard(
+                                    amount = AppPreferences.maskAmount(monthlyRevenueText, hideAmounts),
+                                    periodLabel = "Mois en cours",
+                                    trendText = monthlyTrendText,
+                                    hideAmounts = hideAmounts,
+                                    onToggleHideAmounts = onToggleAmounts,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onKpiClick("ca_mensuel")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AverageBasketKpiCard(
+                                    amount = AppPreferences.maskAmount(averageBasketText, hideAmounts),
+                                    subtitle = averageBasketSubtitle,
+                                    barRatios = averageBasketBars,
+                                    hideAmounts = hideAmounts,
+                                    onToggleHideAmounts = onToggleAmounts,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onKpiClick("panier_moyen")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                EncaissementsKpiCard(
+                                    amount = AppPreferences.maskAmount(collectedAmountText, hideAmounts),
+                                    ratePct = collectionRatePct,
+                                    remainingLabel = if (hideAmounts) "Reste : •••••• FCFA" else remainingBalanceLabel,
+                                    hideAmounts = hideAmounts,
+                                    onToggleHideAmounts = onToggleAmounts,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onKpiClick("encaissements")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                CompletionRateKpiCard(
+                                    ratePct = completionRatePct,
+                                    rateText = completionRateText,
+                                    subtitle = completionSubtitle,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onKpiClick("finalisation")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ── 3T. CHART + RÉCAPITULATIF CÔTE À CÔTE ───────────────────────
+                item(key = "chart_summary_tablet", contentType = "chart_summary_tablet") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPad),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        RevenueChartCard(
+                            chartState = revenueChartState,
+                            selectedPeriod = selectedPeriod,
+                            periods = periods,
+                            hideAmounts = hideAmounts,
+                            onToggleHideAmounts = onToggleAmounts,
+                            onSelectPeriod = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedPeriod = it
+                            },
+                            onCardClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onRevenueChartClick()
+                            },
+                            modifier = Modifier.weight(0.58f)
+                        )
+                        Column(
+                            modifier = Modifier.weight(0.42f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            DashboardSectionHeader(
+                                icon = TablerIcons.Award,
+                                title = "Récapitulatif commandes"
+                            )
+                            OrderSummaryGrid(
+                                metrics = summaryMetrics,
+                                onMetricClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNavigateToGestion()
+                                }
+                            )
+                        }
+                    }
+                }
+            } else {
             // ── 2. KPI CARDS CAROUSEL ─────────────────────────────────────────
             item(key = "kpi_carousel", contentType = "kpi_carousel") {
                 LazyRow(
@@ -785,6 +957,7 @@ fun DashboardScreen(
                         }
                     )
                 }
+            }
             }
 
             // ── 5. MEILLEURS CLIENTS ──────────────────────────────────────────
@@ -906,6 +1079,35 @@ fun DashboardScreen(
                                     color = InkMuted
                                 )
                             }
+                        }
+                    }
+                }
+            } else if (adaptiveInfo.isTablet) {
+                val pairedOrders = displayedActiveOrders.chunked(2)
+                items(
+                    items = pairedOrders,
+                    key = { pair -> pair.joinToString("_") { it.id } },
+                    contentType = { "active_order_row" }
+                ) { pair ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPad)
+                            .animateItem(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        pair.forEach { order ->
+                            ActiveOrderCard(
+                                order = order,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOrderClick(order.id)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -1165,11 +1367,11 @@ private fun MonthlyRevenueKpiCard(
     trendText: String,
     hideAmounts: Boolean,
     onToggleHideAmounts: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(214.dp)
 ) {
     Surface(
-        modifier = Modifier
-            .width(214.dp)
+        modifier = modifier
             .height(168.dp)
             .clip(RoundedCornerShape(26.dp))
             .bouncyClickable(pressedScale = 0.965f, role = Role.Button, onClick = onClick),
@@ -1262,11 +1464,11 @@ private fun AverageBasketKpiCard(
     barRatios: List<Float>,
     hideAmounts: Boolean,
     onToggleHideAmounts: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(214.dp)
 ) {
     Surface(
-        modifier = Modifier
-            .width(214.dp)
+        modifier = modifier
             .height(168.dp)
             .clip(RoundedCornerShape(26.dp))
             .bouncyClickable(pressedScale = 0.965f, role = Role.Button, onClick = onClick),
@@ -1358,11 +1560,11 @@ private fun EncaissementsKpiCard(
     remainingLabel: String,
     hideAmounts: Boolean,
     onToggleHideAmounts: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(214.dp)
 ) {
     Surface(
-        modifier = Modifier
-            .width(214.dp)
+        modifier = modifier
             .height(168.dp)
             .clip(RoundedCornerShape(26.dp))
             .bouncyClickable(pressedScale = 0.965f, role = Role.Button, onClick = onClick),
@@ -1459,11 +1661,11 @@ private fun CompletionRateKpiCard(
     ratePct: Int,
     rateText: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(214.dp)
 ) {
     Surface(
-        modifier = Modifier
-            .width(214.dp)
+        modifier = modifier
             .height(168.dp)
             .clip(RoundedCornerShape(26.dp))
             .bouncyClickable(pressedScale = 0.965f, role = Role.Button, onClick = onClick),

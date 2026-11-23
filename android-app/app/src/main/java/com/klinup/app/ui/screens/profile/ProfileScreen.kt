@@ -135,6 +135,7 @@ import com.klinup.app.data.local.AutoLockTimeout
 import com.klinup.app.data.local.SecurityManager
 import com.klinup.app.data.local.ThemeMode
 import com.klinup.app.data.repository.KlinUpRepository
+import com.klinup.app.ui.components.LocalAdaptiveInfo
 import com.klinup.app.ui.components.NavMotion
 import com.klinup.app.ui.components.bouncyClickable
 import com.klinup.app.ui.theme.klinUpColors
@@ -397,26 +398,17 @@ fun ProfileScreen(onLogout: () -> Unit) {
         value = withContext(Dispatchers.Default) { computeStats(orders, userId, fullName, range, zone) }
     }
 
+    val isTablet = LocalAdaptiveInfo.current.isTablet
     var activeMenu by remember { mutableStateOf<ProfileMenuPage?>(null) }
-    BackHandler(enabled = activeMenu != null) { activeMenu = null }
+    var tabletSelectedMenu by remember { mutableStateOf(ProfileMenuPage.PERFORMANCES) }
+    val selectMenu: (ProfileMenuPage) -> Unit = { page ->
+        if (isTablet) tabletSelectedMenu = page else activeMenu = page
+    }
+    BackHandler(enabled = !isTablet && activeMenu != null) { activeMenu = null }
 
-    AnimatedContent(
-        targetState = activeMenu,
-        transitionSpec = {
-            if (targetState != null) {
-                (slideInHorizontally(tween(240)) { it / 4 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(tween(200)) { -it / 6 } + fadeOut(tween(180)))
-            } else {
-                (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(tween(200)) { it / 6 } + fadeOut(tween(180)))
-            }
-        },
-        label = "profile_menu_nav"
-    ) { page ->
-        if (page == null) {
+    val mainMenuContent: @Composable (Modifier) -> Unit = { containerModifier ->
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = containerModifier
                     .background(p.page)
             ) {
                 Box(
@@ -541,7 +533,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                                     p
                                 ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeMenu = ProfileMenuPage.PERFORMANCES
+                                    selectMenu(ProfileMenuPage.PERFORMANCES)
                                 }
                                 Divider(p)
                                 ActionRow(
@@ -552,7 +544,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                                     p
                                 ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeMenu = ProfileMenuPage.APPARENCE
+                                    selectMenu(ProfileMenuPage.APPARENCE)
                                 }
                                 Divider(p)
                                 ActionRow(
@@ -563,7 +555,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                                     p
                                 ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeMenu = ProfileMenuPage.COMPTE
+                                    selectMenu(ProfileMenuPage.COMPTE)
                                 }
                                 Divider(p)
                                 ActionRow(
@@ -574,7 +566,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                                     p
                                 ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeMenu = ProfileMenuPage.SECURITE
+                                    selectMenu(ProfileMenuPage.SECURITE)
                                 }
                                 Divider(p)
                                 val permsGrantedCount = listOf(
@@ -593,7 +585,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                                     p
                                 ) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeMenu = ProfileMenuPage.AUTORISATIONS
+                                    selectMenu(ProfileMenuPage.AUTORISATIONS)
                                 }
                             }
                         }
@@ -749,9 +741,11 @@ fun ProfileScreen(onLogout: () -> Unit) {
                 }
             }
             }
-        } else {
+    }
+
+    val subpageContent: @Composable (ProfileMenuPage, Boolean, Modifier) -> Unit = { page, showBack, containerModifier ->
             LazyColumn(
-                modifier = Modifier.fillMaxSize().background(p.page),
+                modifier = containerModifier.background(p.page),
                 contentPadding = PaddingValues(
                     top = statusTop + 10.dp,
                     bottom = 32.dp + LocalBottomBarPadding.current,
@@ -766,22 +760,24 @@ fun ProfileScreen(onLogout: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = p.card,
-                            border = BorderStroke(1.dp, p.border)
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeMenu = null
-                                }
+                        if (showBack) {
+                            Surface(
+                                shape = CircleShape,
+                                color = p.card,
+                                border = BorderStroke(1.dp, p.border)
                             ) {
-                                Icon(
-                                    imageVector = TablerIcons.ArrowLeft,
-                                    contentDescription = "Retour",
-                                    tint = p.ink
-                                )
+                                IconButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        activeMenu = null
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = TablerIcons.ArrowLeft,
+                                        contentDescription = "Retour",
+                                        tint = p.ink
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -1268,7 +1264,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                                     ) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         if (biometricAvailable) {
-                                            activeMenu = ProfileMenuPage.SECURITE
+                                            selectMenu(ProfileMenuPage.SECURITE)
                                         } else {
                                             val enrollIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                                 Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
@@ -1330,6 +1326,55 @@ fun ProfileScreen(onLogout: () -> Unit) {
                         }
                     }
                 }
+            }
+    }
+
+    if (isTablet) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(p.page)
+        ) {
+            mainMenuContent(
+                Modifier
+                    .weight(0.42f)
+                    .fillMaxHeight()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(1.dp)
+                    .background(p.border)
+            )
+            AnimatedContent(
+                targetState = tabletSelectedMenu,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                modifier = Modifier
+                    .weight(0.58f)
+                    .fillMaxHeight(),
+                label = "profile_tablet_detail"
+            ) { page ->
+                subpageContent(page, false, Modifier.fillMaxSize())
+            }
+        }
+    } else {
+        AnimatedContent(
+            targetState = activeMenu,
+            transitionSpec = {
+                if (targetState != null) {
+                    (slideInHorizontally(tween(240)) { it / 4 } + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(tween(200)) { -it / 6 } + fadeOut(tween(180)))
+                } else {
+                    (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(tween(200)) { it / 6 } + fadeOut(tween(180)))
+                }
+            },
+            label = "profile_menu_nav"
+        ) { page ->
+            if (page == null) {
+                mainMenuContent(Modifier.fillMaxSize())
+            } else {
+                subpageContent(page, true, Modifier.fillMaxSize())
             }
         }
     }
