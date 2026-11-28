@@ -5,6 +5,7 @@ import MomoOperatorSelector from '../../../components/MomoOperatorSelector';
 import SubscriptionPaymentModal from '../../../components/SubscriptionPaymentModal';
 import StatefulButton from '../../../components/ui/StatefulButton';
 import { db } from '../../../services/db';
+import { triggerOrderWhatsApp } from '../../../utils/whatsappTemplates';
 
 const ModalPortal = ({ children }) => {
   if (typeof document === 'undefined') return children;
@@ -41,6 +42,7 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
   const [pendingSubPaymentPlan, setPendingSubPaymentPlan] = useState(null);
   const [isSubscribingInline, setIsSubscribingInline] = useState(false);
   const [withDelivery, setWithDelivery] = useState(false);
+  const [deliveryType, setDeliveryType] = useState('paid'); // 'paid' | 'free'
   const [withPickup, setWithPickup] = useState(false);
 
   const activeCustomer = orderClient ? customers.find(c => c.id === orderClient) : null;
@@ -241,10 +243,11 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
       const currentUser = db.getCurrentUser();
       const selectedImmediatePlan = isImmediateSub ? catalog.find(c => c.id === subscribePlanId) : null;
       const hasFreeDeliverySub = isSubscriptionActive && (isImmediateSub ? !!selectedImmediatePlan?.livraison_gratuite : db.isCustomerFreeDeliverySubscription(activeCustomer));
-      const deliveryCalc = (withDelivery && !hasFreeDeliverySub)
+      const isFreeDelivery = withDelivery && (hasFreeDeliverySub || deliveryType === 'free');
+      const deliveryCalc = (withDelivery && !isFreeDelivery)
         ? db.calculateDeliveryFee(selectedOrderStoreId || 'store_central', activeCustomer?.coordonnees_livraison, activeCustomer?.latitude, activeCustomer?.longitude)
         : { fee: 0, distanceKm: 0, zoneLabel: 'N/A' };
-      const deliveryFee = (withDelivery && !hasFreeDeliverySub) ? (deliveryCalc.fee || 0) : 0;
+      const deliveryFee = (withDelivery && !isFreeDelivery) ? (deliveryCalc.fee || 0) : 0;
 
       const pickupCalc = withPickup
         ? db.calculatePickupFee(selectedOrderStoreId || 'store_central', activeCustomer?.coordonnees_livraison, activeCustomer?.latitude, activeCustomer?.longitude)
@@ -274,6 +277,9 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
         prix_total: finalNetTotal,
         prix_base_avant_remise: currentTotal,
         frais_livraison: deliveryFee,
+        livraison_domicile: withDelivery,
+        with_delivery: withDelivery,
+        livraison_gratuite: isFreeDelivery,
         frais_recuperation: pickupFee,
         with_pickup: withPickup,
         distance_km: Math.max(deliveryCalc.distanceKm || 0, pickupCalc.distanceKm || 0),
@@ -300,31 +306,23 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
       const targetCustomer = activeCustomer || (db.getCustomers ? db.getCustomers().find(c => c.id === orderClient) : null);
       if (!isLivreur && targetCustomer && targetCustomer.telephone) {
         const targetOrder = created || newOrder;
-        const formattedDueDate = targetOrder.due_date ? new Date(targetOrder.due_date).toLocaleDateString('fr-FR') : 'N/A';
-        const totalVal = Number(targetOrder.prix_total !== undefined ? targetOrder.prix_total : (targetOrder.total || finalNetTotal || 0));
-        const avanceVal = Number(targetOrder.avance_payee !== undefined ? targetOrder.avance_payee : (targetOrder.avance || finalAvance || 0));
-        const remainingVal = Math.max(0, totalVal - avanceVal);
-        const orderCode = targetOrder.id || targetOrder.identifiant_unique_marquage || '1';
-        const typeArticlesStr = targetOrder.type_article || (selectedArticles.map(a => `${a.quantity}x ${a.article}`).join(', ')) || 'Articles divers';
-
-        let text = '';
-        if (targetOrder.is_subscription_order && targetOrder.subscription_details) {
-          const det = targetOrder.subscription_details;
-          if (det.immediate_subscription) {
-            text = `Bonjour ${targetCustomer.prenom} ${targetCustomer.nom}, votre commande ${orderCode} (${typeArticlesStr}) a bien été enregistrée chez Pressing Pro avec souscription immédiate au forfait ${det.immediate_subscription.name} (${Number(det.immediate_subscription.prix || 0).toLocaleString()} FCFA).\nArticles déposés: ${det.clothes_deducted} vêtements\nNouveau solde restant: ${det.new_balance} vêt.\nAcompte payé: ${avanceVal.toLocaleString()} FCFA\nReste à payer sur l'abonnement: ${remainingVal.toLocaleString()} FCFA\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-          } else {
-            text = `Bonjour ${targetCustomer.prenom} ${targetCustomer.nom}, votre commande ${orderCode} (${typeArticlesStr}) a bien été enregistrée chez Pressing Pro via votre forfait ${det.name}.\nArticles déposés: ${det.clothes_deducted} vêtements\nSolde précédent: ${det.previous_balance} vêt.\nNouveau solde restant: ${det.new_balance} vêt.\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-          }
-        } else {
-          text = `Bonjour ${targetCustomer.prenom} ${targetCustomer.nom}, votre commande ${orderCode} (${typeArticlesStr}) a bien été enregistrée chez Pressing Pro.\nTotal: ${totalVal.toLocaleString()} FCFA\nAcompte payé: ${avanceVal.toLocaleString()} FCFA\nReste à payer: ${remainingVal.toLocaleString()} FCFA\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-        }
-
-        const cleanIndicatif = String(targetCustomer.indicatif || '229').replace(/\D/g, '');
-        let cleanedPhone = String(targetCustomer.telephone).replace(/\D/g, '');
-        if (cleanedPhone.startsWith('0') && cleanIndicatif !== '229') cleanedPhone = cleanedPhone.substring(1);
-        const formattedPhone = cleanedPhone.startsWith(cleanIndicatif) && cleanedPhone.length > cleanIndicatif.length + 5 ? cleanedPhone : cleanIndicatif + cleanedPhone;
-        const url = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
-        window.open(url, '_blank');
+        const stepId = (targetOrder.is_subscription_order && targetOrder.subscription_details)
+          ? (targetOrder.subscription_details.immediate_subscription ? 'order_created_immediate_sub' : 'order_created_subscription')
+          : 'order_created_standard';
+        const storesList = db.getStores ? db.getStores() : [];
+        const storeName = storesList.find(s => s.id === targetOrder.store_id)?.nom || '';
+        triggerOrderWhatsApp(stepId, {
+          order: {
+            ...targetOrder,
+            identifiant_unique_marquage: targetOrder.identifiant_unique_marquage || targetOrder.id || '1',
+            type_article: targetOrder.type_article || (selectedArticles.map(a => `${a.quantity}x ${a.article}`).join(', ')) || 'Articles divers',
+            prix_total: targetOrder.prix_total !== undefined ? targetOrder.prix_total : (targetOrder.total || finalNetTotal || 0),
+            avance_payee: targetOrder.avance_payee !== undefined ? targetOrder.avance_payee : (targetOrder.avance || finalAvance || 0)
+          },
+          customer: targetCustomer,
+          storeName,
+          settings: db.getSettings ? db.getSettings() : {}
+        });
       }
 
       if (refreshAdminData) refreshAdminData();
@@ -890,24 +888,69 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
             </div>
 
             {/* Option Livraison */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', borderRadius: '14px', border: `1px solid ${withDelivery ? '#3b82f6' : 'var(--border-color)'}`, backgroundColor: withDelivery ? 'rgba(59, 130, 246, 0.07)' : 'var(--bg-app)', marginBottom: '14px' }}>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: withDelivery ? '#3b82f6' : 'var(--text-primary)' }}>
-                  Livraison à domicile
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px 14px', borderRadius: '14px', border: `1px solid ${withDelivery ? '#3b82f6' : 'var(--border-color)'}`, backgroundColor: withDelivery ? 'rgba(59, 130, 246, 0.07)' : 'var(--bg-app)', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: withDelivery ? '#3b82f6' : 'var(--text-primary)' }}>
+                    Livraison à domicile
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    {withDelivery
+                      ? (deliveryType === 'free'
+                        ? 'Livraison gratuite sélectionnée (0 FCFA)'
+                        : (activeCustomer?.coordonnees_livraison ? 'Frais calculés selon la zone GPS du client' : 'Livraison payante (GPS client requis pour calcul auto)'))
+                      : 'Le client récupère sa commande en boutique'}
+                  </div>
                 </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  {withDelivery && activeCustomer?.coordonnees_livraison
-                    ? 'Frais calculés selon la zone GPS du client'
-                    : 'Le client récupère sa commande en boutique'}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !withDelivery;
+                    setWithDelivery(next);
+                    if (!next) setDeliveryType('paid');
+                  }}
+                  style={{ padding: '8px 16px', borderRadius: '10px', border: 'none', backgroundColor: withDelivery ? '#3b82f6' : 'var(--border-color)', color: withDelivery ? '#ffffff' : 'var(--text-secondary)', fontWeight: 700, fontSize: '13px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                >
+                  {withDelivery ? <><Check size={13} strokeWidth={2.5} /> Oui</> : 'Non'}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setWithDelivery(!withDelivery)}
-                style={{ padding: '8px 16px', borderRadius: '10px', border: 'none', backgroundColor: withDelivery ? '#3b82f6' : 'var(--border-color)', color: withDelivery ? '#ffffff' : 'var(--text-secondary)', fontWeight: 700, fontSize: '13px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-              >
-                {withDelivery ? <><Check size={13} strokeWidth={2.5} /> Oui</> : 'Non'}
-              </button>
+
+              {withDelivery && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', paddingTop: '6px', borderTop: '1px dashed var(--border-color)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryType('paid')}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: '10px',
+                      border: `1.5px solid ${deliveryType === 'paid' ? '#3b82f6' : 'var(--border-color)'}`,
+                      backgroundColor: deliveryType === 'paid' ? 'rgba(59, 130, 246, 0.14)' : 'var(--bg-card)',
+                      color: deliveryType === 'paid' ? '#3b82f6' : 'var(--text-secondary)',
+                      fontWeight: 700,
+                      fontSize: '12px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Livraison Payante
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryType('free')}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: '10px',
+                      border: `1.5px solid ${deliveryType === 'free' ? '#10b981' : 'var(--border-color)'}`,
+                      backgroundColor: deliveryType === 'free' ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-card)',
+                      color: deliveryType === 'free' ? '#10b981' : 'var(--text-secondary)',
+                      fontWeight: 700,
+                      fontSize: '12px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Livraison Gratuite (0 F)
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Option Récupération */}
@@ -1129,11 +1172,12 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
 
               const selectedImmediatePlanPreview = isImmediateSub ? catalog.find(c => c.id === subscribePlanId) : null;
               const hasFreeDeliverySubPreview = isSubscriptionActive && (isImmediateSub ? !!selectedImmediatePlanPreview?.livraison_gratuite : db.isCustomerFreeDeliverySubscription(activeCustomer));
+              const isFreeDeliveryPreview = withDelivery && (hasFreeDeliverySubPreview || deliveryType === 'free');
               const discountAmount = Math.min(Number(orderDiscount) || 0, currentTotal);
-              const deliveryCalcPreview = (withDelivery && !hasFreeDeliverySubPreview)
+              const deliveryCalcPreview = (withDelivery && !isFreeDeliveryPreview)
                 ? db.calculateDeliveryFee(selectedOrderStoreId || 'store_central', activeCustomer?.coordonnees_livraison, activeCustomer?.latitude, activeCustomer?.longitude)
                 : { fee: 0, distanceKm: 0 };
-              const deliveryFeePreview = (withDelivery && !hasFreeDeliverySubPreview) ? (deliveryCalcPreview.fee || 0) : 0;
+              const deliveryFeePreview = (withDelivery && !isFreeDeliveryPreview) ? (deliveryCalcPreview.fee || 0) : 0;
 
               const pickupCalcPreview = withPickup
                 ? db.calculatePickupFee(selectedOrderStoreId || 'store_central', activeCustomer?.coordonnees_livraison, activeCustomer?.latitude, activeCustomer?.longitude)
@@ -1177,13 +1221,19 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
                     </div>
                   )}
 
-                  {!hasFreeDeliverySubPreview && withDelivery && deliveryFeePreview > 0 && (
+                  {isFreeDeliveryPreview && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '12px', color: '#10b981', fontWeight: 700 }}>Livraison à domicile</span>
+                      <span style={{ fontSize: '12px', color: '#10b981', fontWeight: 700 }}>Gratuite (0 FCFA)</span>
+                    </div>
+                  )}
+                  {!isFreeDeliveryPreview && withDelivery && deliveryFeePreview > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                       <span style={{ fontSize: '12px', color: '#3b82f6', fontWeight: 700 }}>Frais de Livraison ({deliveryCalcPreview.distanceKm} km)</span>
                       <span style={{ fontSize: '12px', color: '#3b82f6', fontWeight: 700 }}>+{formatPrice(deliveryFeePreview)}</span>
                     </div>
                   )}
-                  {!hasFreeDeliverySubPreview && withDelivery && deliveryFeePreview === 0 && activeCustomer && !activeCustomer.coordonnees_livraison && (
+                  {!isFreeDeliveryPreview && withDelivery && deliveryFeePreview === 0 && activeCustomer && !activeCustomer.coordonnees_livraison && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                       <span style={{ fontSize: '12px', color: '#f59e0b', fontWeight: 600 }}>Livraison</span>
                       <span style={{ fontSize: '11px', color: '#f59e0b' }}>GPS client non renseigné</span>

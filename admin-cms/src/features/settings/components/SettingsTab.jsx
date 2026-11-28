@@ -37,6 +37,8 @@ import {
 } from 'lucide-react';
 import { db } from '../../../services/db';
 import { REWARD_CATALOG } from '../../../utils/fidelityUtils.jsx';
+import { getWhatsAppConfig } from '../../../utils/whatsappTemplates';
+import WhatsAppSettingsPanel from './WhatsAppSettingsPanel';
 
 const ModalPortal = ({ children }) => {
   if (typeof document === 'undefined') return children;
@@ -224,7 +226,10 @@ export default function SettingsTab({
   inputNormalHours,
   setInputNormalHours
 }) {
-  const [activeSubTab, setActiveSubTab] = useState(activeSubTabProp || 'delays'); // 'delays' | 'reward' | 'receipt' | 'delivery' | 'cloud'
+  const [activeSubTab, setActiveSubTab] = useState(activeSubTabProp || 'delays'); // 'delays' | 'reward' | 'receipt' | 'delivery' | 'whatsapp' | 'cloud'
+  const [whatsappConfig, setWhatsappConfig] = useState(() =>
+    getWhatsAppConfig(db.getSettings ? db.getSettings() : {})
+  );
 
   useEffect(() => {
     if (activeSubTabProp) {
@@ -613,7 +618,8 @@ export default function SettingsTab({
         invoice_paper_height: Number(paperHeight),
         invoice_orientation: orientation,
         invoice_margin: Number(margin),
-        reward_catalog: rewardCatalog
+        reward_catalog: rewardCatalog,
+        whatsapp_config: whatsappConfig
       });
     }
     if (activeSubTab === 'delays' && typeof handleSaveSettings === 'function') {
@@ -1651,7 +1657,18 @@ export default function SettingsTab({
           )}
 
           {/* ========================================================
-             SUB-TAB 4 : FRAIS DE LIVRAISON PAR ZONE (GPS & MAPVIEW)
+             SUB-TAB 4 : MESSAGES WHATSAPP CLIENTS
+             ======================================================== */}
+          {activeSubTab === 'whatsapp' && (
+            <WhatsAppSettingsPanel
+              whatsappConfig={whatsappConfig}
+              setWhatsappConfig={setWhatsappConfig}
+              onSaveWhatsAppConfig={handleSubmitForm}
+            />
+          )}
+
+          {/* ========================================================
+             SUB-TAB 5 : FRAIS DE LIVRAISON PAR ZONE (GPS & MAPVIEW)
              ======================================================== */}
           {activeSubTab === 'delivery' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>

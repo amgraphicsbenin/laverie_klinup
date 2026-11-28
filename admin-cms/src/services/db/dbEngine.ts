@@ -624,6 +624,7 @@ export const dbEngine = {
     const expHoursItem = catalog.find((c: any) => c.id === 'setting_express_hours');
     const normHoursItem = catalog.find((c: any) => c.id === 'setting_normal_hours');
     const expMarkupItem = catalog.find((c: any) => c.id === 'setting_express_markup');
+    const whatsappItem = catalog.find((c: any) => c.id === 'setting_whatsapp_config');
 
     const defaults = {
       express_hours: 6,
@@ -659,6 +660,16 @@ export const dbEngine = {
     if (expHoursItem) merged.express_hours = Number(expHoursItem.prix);
     if (normHoursItem) merged.normal_hours = Number(normHoursItem.prix);
     if (expMarkupItem) merged.express_markup = Number(expMarkupItem.prix);
+    if (whatsappItem && whatsappItem.description) {
+      try {
+        const parsedWa = JSON.parse(whatsappItem.description);
+        if (parsedWa && typeof parsedWa === 'object') {
+          merged.whatsapp_config = parsedWa;
+        }
+      } catch (e) {
+        console.warn('[DB] Invalid whatsapp_config JSON in catalog:', e);
+      }
+    }
 
     return merged;
   },
@@ -718,6 +729,9 @@ export const dbEngine = {
     }
     if (newSettings.express_markup !== undefined) {
       await syncSettingItem('setting_express_markup', 'Majoration Express (%)', Number(newSettings.express_markup), 'Pourcentage majoration express');
+    }
+    if (newSettings.whatsapp_config !== undefined) {
+      await syncSettingItem('setting_whatsapp_config', 'Configuration Messages WhatsApp', 1, JSON.stringify(newSettings.whatsapp_config));
     }
 
     if (newSettings.reward_catalog && Array.isArray(newSettings.reward_catalog)) {
@@ -1827,6 +1841,9 @@ export const dbEngine = {
       operateur_momo: orderData.operateur_momo || null,
       distance_km: Number(orderData.distance_km || 0),
       with_pickup: !!orderData.with_pickup,
+      livraison_domicile: !!(orderData.livraison_domicile || (orderData as any).with_delivery || deliveryFee > 0),
+      with_delivery: !!(orderData.livraison_domicile || (orderData as any).with_delivery || deliveryFee > 0),
+      livraison_gratuite: !!(orderData as any).livraison_gratuite,
       identifiant_unique_marquage: finalMarquage,
       created_at: new Date().toISOString(),
       due_date: orderData.due_date || new Date(Date.now() + 48 * 3600000).toISOString(),
@@ -1902,6 +1919,10 @@ export const dbEngine = {
 
   hasFreeDeliverySubscription: (order: any): boolean => {
     if (!order) return false;
+    if (order.livraison_gratuite || order.subscription_details?.livraison_gratuite) return true;
+    if ((order.livraison_domicile || order.with_delivery || order.subscription_details?.livraison_domicile) && Number(order.frais_livraison || 0) <= 0) {
+      return true;
+    }
     const isSub = !!order.is_subscription_order || order.mode_reglement === 'abonnement' || !!order.pay_with_subscription;
     if (!isSub) return false;
     if (order.subscription_details?.livraison_gratuite || order.subscription_details?.immediate_subscription?.livraison_gratuite) {

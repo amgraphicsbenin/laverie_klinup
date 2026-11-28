@@ -188,15 +188,21 @@ private data class IndexedOrder(
 private data class RevenueBar(
     val day: String,
     val fraction: Float,
-    val amount: Double = 0.0
-)
+    val amount: Double = 0.0,
+    val expenseAmount: Double = 0.0
+) {
+    val netAmount: Double get() = amount - expenseAmount
+}
 
 @Immutable
 private data class RevenueChartState(
     val bars: List<RevenueBar>,
     val totalRevenue: Double,
-    val ordersCount: Int
-)
+    val ordersCount: Int,
+    val totalExpenses: Double = 0.0
+) {
+    val netRevenue: Double get() = totalRevenue - totalExpenses
+}
 
 @Immutable
 private data class SummaryMetric(
@@ -271,6 +277,7 @@ fun DashboardScreen(
 
     val currentUser by KlinUpRepository.currentUser.collectAsState()
     val allOrders by KlinUpRepository.orders.collectAsState()
+    val allExpenses by KlinUpRepository.expenses.collectAsState()
     val customers by KlinUpRepository.customers.collectAsState()
     val selectedStoreId by KlinUpRepository.selectedStoreId.collectAsState()
 
@@ -282,6 +289,10 @@ fun DashboardScreen(
     val storeOrders = remember(allOrders, selectedStoreId) {
         if (selectedStoreId == "all" || selectedStoreId == "GLOBAL") allOrders
         else allOrders.filter { it.storeId == selectedStoreId }
+    }
+    val storeExpenses = remember(allExpenses, selectedStoreId) {
+        if (selectedStoreId == "all" || selectedStoreId == "GLOBAL") allExpenses
+        else allExpenses.filter { it.storeId == selectedStoreId }
     }
     val nonCancelledOrders = remember(storeOrders) {
         storeOrders.filter { it.statut != "annule" }
@@ -309,6 +320,46 @@ fun DashboardScreen(
         indexedOrders.filter { it.order.statut != "annule" }
     }
 
+    val indexedExpenses = remember(storeExpenses, zone) {
+        storeExpenses.map { exp ->
+            val raw = exp.expenseDate.ifBlank { exp.createdAt.orEmpty() }
+            val parsedDate = KlinUpRepository.parseInstant(raw)?.atZone(zone)?.toLocalDate()
+                ?: runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
+            exp to parsedDate
+        }
+    }
+
+    val (monthlyExpenses, prevMonthExpenses, monthlyExpensesCount) = remember(indexedExpenses, today) {
+        val prev = today.minusMonths(1)
+        var currentSum = 0.0
+        var prevSum = 0.0
+        var currentCount = 0
+        for ((exp, d) in indexedExpenses) {
+            if (d == null) continue
+            if (d.year == today.year && d.month == today.month) {
+                currentSum += exp.amount
+                currentCount++
+            } else if (d.year == prev.year && d.month == prev.month) {
+                prevSum += exp.amount
+            }
+        }
+        Triple(currentSum, prevSum, currentCount)
+    }
+
+    val monthlyExpensesText = remember(monthlyExpenses) {
+        KlinUpRepository.formatFcfa(monthlyExpenses)
+    }
+
+    val monthlyExpensesTrendText = remember(monthlyExpenses, prevMonthExpenses, monthlyExpensesCount) {
+        if (prevMonthExpenses <= 0.0) {
+            if (monthlyExpensesCount > 0) "$monthlyExpensesCount dépense(s) ce mois" else "Aucune dépense"
+        } else {
+            val pct = (((monthlyExpenses - prevMonthExpenses) / prevMonthExpenses) * 100.0).roundToInt()
+            val sign = if (pct >= 0) "+" else ""
+            "$sign $pct% vs mois dernier"
+        }
+    }
+
     val (monthlyRevenue, prevMonthRevenue) = remember(nonCancelledIndexed, today) {
         val prev = today.minusMonths(1)
         var currentSum = 0.0
@@ -324,15 +375,27 @@ fun DashboardScreen(
         currentSum to prevSum
     }
 
-    val monthlyRevenueText = remember(monthlyRevenue) {
-        KlinUpRepository.formatFcfa(monthlyRevenue)
+    val netMonthlyRevenue = remember(monthlyRevenue, monthlyExpenses) {
+        monthlyRevenue - monthlyExpenses
+    }
+    val prevNetMonthlyRevenue = remember(prevMonthRevenue, prevMonthExpenses) {
+        prevMonthRevenue - prevMonthExpenses
     }
 
-    val monthlyTrendText = remember(monthlyRevenue, prevMonthRevenue) {
-        if (prevMonthRevenue <= 0.0) {
-            if (monthlyRevenue > 0.0) "+ 100% ce mois" else "0% ce mois"
+    val monthlyRevenueText = remember(netMonthlyRevenue) {
+        KlinUpRepository.formatFcfa(netMonthlyRevenue)
+    }
+
+    val monthlyRevenuePeriodLabel = remember(monthlyExpenses) {
+        if (monthlyExpenses > 0.0) "Net • Dép: -${KlinUpRepository.formatFcfa(monthlyExpenses)}"
+        else "Mois en cours (Net)"
+    }
+
+    val monthlyTrendText = remember(netMonthlyRevenue, prevNetMonthlyRevenue) {
+        if (prevNetMonthlyRevenue <= 0.0) {
+            if (netMonthlyRevenue > 0.0) "+ 100% ce mois" else "0% ce mois"
         } else {
-            val pct = (((monthlyRevenue - prevMonthRevenue) / prevMonthRevenue) * 100.0).roundToInt()
+            val pct = (((netMonthlyRevenue - prevNetMonthlyRevenue) / prevNetMonthlyRevenue) * 100.0).roundToInt()
             val sign = if (pct >= 0) "+" else ""
             "$sign $pct% ce mois"
         }
@@ -399,17 +462,19 @@ fun DashboardScreen(
     }
 
     // ── Chart Bars (Dynamiques selon la période, zéro re-parsing) ─────────────
-    val revenueChartState = remember(nonCancelledIndexed, selectedPeriod, today) {
+    val revenueChartState = remember(nonCancelledIndexed, indexedExpenses, selectedPeriod, today) {
         val monday = today.with(DayOfWeek.MONDAY)
         val sunday = today.with(DayOfWeek.SUNDAY)
 
         var totalRevenue = 0.0
+        var totalExpenses = 0.0
         var ordersCount = 0
 
-        val (labels, buckets) = when (selectedPeriod) {
+        val (labels, buckets, expenseBuckets) = when (selectedPeriod) {
             "Aujourd'hui" -> {
                 val lbls = listOf("<10h", "10h", "12h", "14h", "16h", "18h", "20h+")
                 val sums = DoubleArray(7)
+                val expSums = DoubleArray(7)
                 for (item in nonCancelledIndexed) {
                     val zdt = item.createdZoned ?: continue
                     if (item.createdDate != today) continue
@@ -428,11 +493,28 @@ fun DashboardScreen(
                     totalRevenue += amt
                     ordersCount++
                 }
-                lbls to sums
+                for ((exp, d) in indexedExpenses) {
+                    if (d == today) {
+                        totalExpenses += exp.amount
+                        val hr = KlinUpRepository.parseInstant(exp.createdAt)?.atZone(zone)?.hour ?: 12
+                        val idx = when {
+                            hr < 10 -> 0
+                            hr < 12 -> 1
+                            hr < 14 -> 2
+                            hr < 16 -> 3
+                            hr < 18 -> 4
+                            hr < 20 -> 5
+                            else -> 6
+                        }
+                        expSums[idx] += exp.amount
+                    }
+                }
+                Triple(lbls, sums, expSums)
             }
             "Ce mois" -> {
                 val lbls = listOf("S1", "S2", "S3", "S4", "S5")
                 val sums = DoubleArray(5)
+                val expSums = DoubleArray(5)
                 for (item in nonCancelledIndexed) {
                     val date = item.createdDate ?: continue
                     if (date.year != today.year || date.month != today.month) continue
@@ -442,7 +524,13 @@ fun DashboardScreen(
                     totalRevenue += amt
                     ordersCount++
                 }
-                lbls to sums
+                for ((exp, date) in indexedExpenses) {
+                    if (date == null || date.year != today.year || date.month != today.month) continue
+                    val idx = ((date.dayOfMonth - 1) / 7).coerceIn(0, 4)
+                    expSums[idx] += exp.amount
+                    totalExpenses += exp.amount
+                }
+                Triple(lbls, sums, expSums)
             }
             "Cette année" -> {
                 val months = (5 downTo 0).map { today.minusMonths(it.toLong()) }
@@ -453,6 +541,7 @@ fun DashboardScreen(
                         .take(4)
                 }
                 val sums = DoubleArray(6)
+                val expSums = DoubleArray(6)
                 for (item in nonCancelledIndexed) {
                     val date = item.createdDate ?: continue
                     val idx = months.indexOfFirst { it.year == date.year && it.month == date.month }
@@ -462,11 +551,19 @@ fun DashboardScreen(
                     totalRevenue += amt
                     ordersCount++
                 }
-                lbls to sums
+                for ((exp, date) in indexedExpenses) {
+                    if (date == null) continue
+                    val idx = months.indexOfFirst { it.year == date.year && it.month == date.month }
+                    if (idx == -1) continue
+                    expSums[idx] += exp.amount
+                    totalExpenses += exp.amount
+                }
+                Triple(lbls, sums, expSums)
             }
             else -> { // "Cette semaine"
                 val lbls = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
                 val sums = DoubleArray(7)
+                val expSums = DoubleArray(7)
                 for (item in nonCancelledIndexed) {
                     val date = item.createdDate ?: continue
                     if (date.isBefore(monday) || date.isAfter(sunday)) continue
@@ -475,23 +572,31 @@ fun DashboardScreen(
                     totalRevenue += amt
                     ordersCount++
                 }
-                lbls to sums
+                for ((exp, date) in indexedExpenses) {
+                    if (date == null || date.isBefore(monday) || date.isAfter(sunday)) continue
+                    expSums[date.dayOfWeek.value - 1] += exp.amount
+                    totalExpenses += exp.amount
+                }
+                Triple(lbls, sums, expSums)
             }
         }
 
         val maxVal = buckets.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
         val bars = labels.mapIndexed { idx, label ->
             val v = buckets[idx]
+            val e = expenseBuckets[idx]
             RevenueBar(
                 day = label,
                 fraction = if (v == 0.0) 0.04f else (v / maxVal).toFloat().coerceIn(0.08f, 1f),
-                amount = v
+                amount = v,
+                expenseAmount = e
             )
         }
         RevenueChartState(
             bars = bars,
             totalRevenue = totalRevenue,
-            ordersCount = ordersCount
+            ordersCount = ordersCount,
+            totalExpenses = totalExpenses
         )
     }
 
@@ -703,13 +808,25 @@ fun DashboardScreen(
                         ) {
                             MonthlyRevenueKpiCard(
                                 amount = AppPreferences.maskAmount(monthlyRevenueText, hideAmounts),
-                                periodLabel = "Mois en cours",
+                                periodLabel = if (hideAmounts) "Mois en cours (Net)" else monthlyRevenuePeriodLabel,
                                 trendText = monthlyTrendText,
                                 hideAmounts = hideAmounts,
                                 onToggleHideAmounts = onToggleAmounts,
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onKpiClick("ca_mensuel")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            MonthlyExpensesKpiCard(
+                                amount = AppPreferences.maskAmount(monthlyExpensesText, hideAmounts),
+                                periodLabel = "Mois en cours",
+                                trendText = monthlyExpensesTrendText,
+                                hideAmounts = hideAmounts,
+                                onToggleHideAmounts = onToggleAmounts,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onKpiClick("depenses")
                                 },
                                 modifier = Modifier.weight(1f)
                             )
@@ -761,7 +878,7 @@ fun DashboardScreen(
                             ) {
                                 MonthlyRevenueKpiCard(
                                     amount = AppPreferences.maskAmount(monthlyRevenueText, hideAmounts),
-                                    periodLabel = "Mois en cours",
+                                    periodLabel = if (hideAmounts) "Mois en cours (Net)" else monthlyRevenuePeriodLabel,
                                     trendText = monthlyTrendText,
                                     hideAmounts = hideAmounts,
                                     onToggleHideAmounts = onToggleAmounts,
@@ -771,6 +888,23 @@ fun DashboardScreen(
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
+                                MonthlyExpensesKpiCard(
+                                    amount = AppPreferences.maskAmount(monthlyExpensesText, hideAmounts),
+                                    periodLabel = "Mois en cours",
+                                    trendText = monthlyExpensesTrendText,
+                                    hideAmounts = hideAmounts,
+                                    onToggleHideAmounts = onToggleAmounts,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onKpiClick("depenses")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
                                 AverageBasketKpiCard(
                                     amount = AppPreferences.maskAmount(averageBasketText, hideAmounts),
                                     subtitle = averageBasketSubtitle,
@@ -783,11 +917,6 @@ fun DashboardScreen(
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
                                 EncaissementsKpiCard(
                                     amount = AppPreferences.maskAmount(collectedAmountText, hideAmounts),
                                     ratePct = collectionRatePct,
@@ -800,6 +929,11 @@ fun DashboardScreen(
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
                                 CompletionRateKpiCard(
                                     ratePct = completionRatePct,
                                     rateText = completionRateText,
@@ -810,6 +944,7 @@ fun DashboardScreen(
                                     },
                                     modifier = Modifier.weight(1f)
                                 )
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -869,13 +1004,26 @@ fun DashboardScreen(
                     item(key = "ca_mensuel", contentType = "kpi_card") {
                         MonthlyRevenueKpiCard(
                             amount = AppPreferences.maskAmount(monthlyRevenueText, hideAmounts),
-                            periodLabel = "Mois en cours",
+                            periodLabel = if (hideAmounts) "Mois en cours (Net)" else monthlyRevenuePeriodLabel,
                             trendText = monthlyTrendText,
                             hideAmounts = hideAmounts,
                             onToggleHideAmounts = onToggleAmounts,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onKpiClick("ca_mensuel")
+                            }
+                        )
+                    }
+                    item(key = "depenses", contentType = "kpi_card") {
+                        MonthlyExpensesKpiCard(
+                            amount = AppPreferences.maskAmount(monthlyExpensesText, hideAmounts),
+                            periodLabel = "Mois en cours",
+                            trendText = monthlyExpensesTrendText,
+                            hideAmounts = hideAmounts,
+                            onToggleHideAmounts = onToggleAmounts,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onKpiClick("depenses")
                             }
                         )
                     }
@@ -1456,7 +1604,106 @@ private fun MonthlyRevenueKpiCard(
     }
 }
 
-// ─── KPI Card 2: Panier Moyen ─────────────────────────────────────────────────
+// ─── KPI Card 2: Dépenses Mensuelles ─────────────────────────────────────────
+@Composable
+private fun MonthlyExpensesKpiCard(
+    amount: String,
+    periodLabel: String,
+    trendText: String,
+    hideAmounts: Boolean,
+    onToggleHideAmounts: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(214.dp)
+) {
+    Surface(
+        modifier = modifier
+            .height(168.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .bouncyClickable(pressedScale = 0.965f, role = Role.Button, onClick = onClick),
+        shape = RoundedCornerShape(26.dp),
+        color = Color(0xFFBE123C)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Dépenses",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    KpiEyeToggleButton(
+                        hideAmounts = hideAmounts,
+                        tint = Color.White,
+                        bgColor = Color.White.copy(alpha = 0.20f),
+                        onToggle = onToggleHideAmounts
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = periodLabel,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Text(
+                text = amount,
+                color = Color.White,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.5).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.22f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = TablerIcons.Receipt,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = trendText,
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ─── KPI Card 3: Panier Moyen ─────────────────────────────────────────────────
 @Composable
 private fun AverageBasketKpiCard(
     amount: String,
@@ -1798,13 +2045,21 @@ private fun RevenueChartCard(
                     )
                     Text(
                         text = if (activeBar != null) {
-                            "${activeBar.day} : ${AppPreferences.maskAmount(KlinUpRepository.formatFcfa(activeBar.amount), hideAmounts)}"
+                            "${activeBar.day} : Net ${AppPreferences.maskAmount(KlinUpRepository.formatFcfa(activeBar.netAmount), hideAmounts)} (Brut ${AppPreferences.maskAmount(KlinUpRepository.formatFcfa(activeBar.amount), hideAmounts)})"
                         } else {
-                            "${AppPreferences.maskAmount(KlinUpRepository.formatFcfa(chartState.totalRevenue), hideAmounts)} • ${chartState.ordersCount} cmd"
+                            val netTxt = AppPreferences.maskAmount(KlinUpRepository.formatFcfa(chartState.netRevenue), hideAmounts)
+                            if (chartState.totalExpenses > 0.0) {
+                                val expTxt = AppPreferences.maskAmount(KlinUpRepository.formatFcfa(chartState.totalExpenses), hideAmounts)
+                                "Net : $netTxt • Dép : -$expTxt • ${chartState.ordersCount} cmd"
+                            } else {
+                                "$netTxt • ${chartState.ordersCount} cmd"
+                            }
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.klinUpColors.brandText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.animateContentSize()
                     )
                 }

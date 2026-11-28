@@ -57,6 +57,7 @@ import CustomSelect from './CustomSelect';
 import MomoOperatorSelector from './MomoOperatorSelector';
 import logoBrand from '../assets/logo_brand.png';
 import { validatePhoneNumber, normalizePhoneNumber } from '../utils/phoneUtils';
+import { triggerOrderWhatsApp } from '../utils/whatsappTemplates';
 
 import DashboardTab from '../features/dashboard/components/DashboardTab';
 import OrdersTab from '../features/orders/components/OrdersTab';
@@ -2217,22 +2218,16 @@ export default function AdminView({ activeTab, onManageStaff }) {
       // Notification WhatsApp à l'enregistrement
       const customer = customers.find(c => c.id === selectedCustomerId);
       if (customer) {
-        let text = '';
-        const formattedDueDate = formatDateOnly(newOrder.due_date);
-
-        if (newOrder.is_subscription_order && newOrder.subscription_details) {
-          const det = newOrder.subscription_details;
-          if (det.immediate_subscription) {
-            const remaining = newOrder.prix_total - newOrder.avance_payee;
-            text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${newOrder.identifiant_unique_marquage} (${newOrder.type_article}) a bien été enregistrée chez Pressing Pro avec souscription immédiate au forfait ${det.immediate_subscription.name} (${det.immediate_subscription.prix.toLocaleString()} FCFA).\nArticles déposés: ${det.clothes_deducted} vêtements\nNouveau solde restant: ${det.new_balance} vêt.\nAcompte payé: ${newOrder.avance_payee.toLocaleString()} FCFA\nReste à payer sur l'abonnement: ${remaining.toLocaleString()} FCFA\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-          } else {
-            text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${newOrder.identifiant_unique_marquage} (${newOrder.type_article}) a bien été enregistrée chez Pressing Pro via votre forfait ${det.name}.\nArticles déposés: ${det.clothes_deducted} vêtements\nSolde précédent: ${det.previous_balance} vêt.\nNouveau solde restant: ${det.new_balance} vêt.\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-          }
-        } else {
-          const remaining = newOrder.prix_total - newOrder.avance_payee;
-          text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${newOrder.identifiant_unique_marquage} (${newOrder.type_article}) a bien été enregistrée chez Pressing Pro.\nTotal: ${newOrder.prix_total.toLocaleString()} FCFA\nAcompte payé: ${newOrder.avance_payee.toLocaleString()} FCFA\nReste à payer: ${remaining.toLocaleString()} FCFA\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-        }
-        sendWhatsAppMessage(customer.telephone, text, customer.indicatif);
+        const stepId = (newOrder.is_subscription_order && newOrder.subscription_details)
+          ? (newOrder.subscription_details.immediate_subscription ? 'order_created_immediate_sub' : 'order_created_subscription')
+          : 'order_created_standard';
+        const storeName = stores.find(s => s.id === newOrder.store_id)?.nom || '';
+        triggerOrderWhatsApp(stepId, {
+          order: newOrder,
+          customer,
+          storeName,
+          settings: db.getSettings ? db.getSettings() : {}
+        });
       }
       alert(`Commande ${newOrder.identifiant_unique_marquage} enregistrée avec succès dans la base de données !`);
     } catch (err) {
@@ -2276,15 +2271,16 @@ export default function AdminView({ activeTab, onManageStaff }) {
           // Notification WhatsApp uniquement si la commande est prête ou restituée/livrée
           const customer = customers.find(c => c.id === order.customer_id);
           if (customer) {
-            let text = '';
-            if (finalStatus === 'restitue') {
-              const isDelivery = order.subscription_details?.type_livraison === 'livraison' || order.mode_reglement === 'livraison';
-              const actionLabel = isDelivery ? 'livrée' : 'récupérée';
-              text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} a été ${actionLabel} avec succès. Merci pour votre confiance et à bientôt chez Pressing Pro !`;
-            } else if (finalStatus === 'pret') {
-              text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} est prête chez Pressing Pro ! Vous pouvez passer la récupérer ou contacter le service client pour la livraison. Merci pour votre confiance !`;
+            const stepId = finalStatus === 'restitue' ? 'order_delivered' : (finalStatus === 'pret' ? 'order_ready' : null);
+            if (stepId) {
+              const storeName = stores.find(s => s.id === order.store_id)?.nom || '';
+              triggerOrderWhatsApp(stepId, {
+                order,
+                customer,
+                storeName,
+                settings: db.getSettings ? db.getSettings() : {}
+              });
             }
-            if (text) sendWhatsAppMessage(customer.telephone, text, customer.indicatif);
           }
         } catch (err) {
           alert("Erreur de mise à jour du statut : " + err.message);
@@ -2351,15 +2347,17 @@ export default function AdminView({ activeTab, onManageStaff }) {
       // Notification WhatsApp uniquement si la commande passe au statut restituée/livrée ou prête
       const customer = customers.find(c => c.id === delivOrder.customer_id);
       if (customer) {
-        let text = '';
-        if (delivFinalStatus === 'restitue') {
-          const isDelivery = delivOrder.subscription_details?.type_livraison === 'livraison' || delivOrder.mode_reglement === 'livraison';
-          const actionLabel = isDelivery ? 'livrée' : 'récupérée';
-          text = `Bonjour ${customer.prenom} ${customer.nom}, nous confirmons le règlement du solde de ${Number(delivAmountPaid).toLocaleString()} FCFA. Votre commande ${delivOrder.identifiant_unique_marquage} vous a été ${actionLabel} avec succès. Merci pour votre confiance et à bientôt chez Pressing Pro !`;
-        } else if (delivFinalStatus === 'pret') {
-          text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${delivOrder.identifiant_unique_marquage} est prête chez Pressing Pro ! Vous pouvez passer la récupérer ou contacter le service client pour la livraison. Merci pour votre confiance !`;
+        const stepId = delivFinalStatus === 'restitue' ? 'order_delivered_paid' : (delivFinalStatus === 'pret' ? 'order_ready' : null);
+        if (stepId) {
+          const storeName = stores.find(s => s.id === delivOrder.store_id)?.nom || '';
+          triggerOrderWhatsApp(stepId, {
+            order: delivOrder,
+            customer,
+            storeName,
+            paidAmount: Number(delivAmountPaid || 0),
+            settings: db.getSettings ? db.getSettings() : {}
+          });
         }
-        if (text) sendWhatsAppMessage(customer.telephone, text, customer.indicatif);
       }
 
       setDelivOrder(null);
@@ -2389,8 +2387,11 @@ export default function AdminView({ activeTab, onManageStaff }) {
 
       // Notification WhatsApp règlement dette
       if (updatedCustomer) {
-        const text = `Bonjour ${updatedCustomer.prenom} ${updatedCustomer.nom}, nous confirmons le paiement de ${Number(debtPaymentAmount).toLocaleString()} FCFA pour le règlement de votre dette chez Pressing Pro.\nVotre nouveau solde débiteur est de ${updatedCustomer.solde_dette.toLocaleString()} FCFA.\nMerci et à bientôt chez Pressing Pro !`;
-        sendWhatsAppMessage(updatedCustomer.telephone, text, updatedCustomer.indicatif);
+        triggerOrderWhatsApp('debt_payment', {
+          customer: updatedCustomer,
+          debtPaymentAmount: Number(debtPaymentAmount || 0),
+          settings: db.getSettings ? db.getSettings() : {}
+        });
       }
 
       setDebtPaymentAmount('');
@@ -2501,40 +2502,28 @@ export default function AdminView({ activeTab, onManageStaff }) {
       await db.updateOrderStatus(orderId, nextStatus);
       refreshAdminData();
 
-      // Notification WhatsApp uniquement pour "pret" et "restitue"
+      // Notification WhatsApp selon l'étape configurée dans Paramètres -> Messages WhatsApp
       if (order) {
         const customer = customers.find(c => c.id === order.customer_id);
         if (customer) {
-          let text = '';
-          if (nextStatus === 'pret') {
-            text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} est prête chez Pressing Pro ! Vous pouvez passer la récupérer ou contacter le service client pour la livraison. Merci pour votre confiance !`;
-          } else if (nextStatus === 'a_livrer') {
-            const remaining = Math.max(0, Number(order.prix_total || order.total || 0) - Number(order.avance_payee || order.avance || 0));
-            text = `Bonjour ${customer.prenom} ${customer.nom},\n\nBonne nouvelle ! Votre commande ${order.identifiant_unique_marquage} (${order.type_article || 'Linge'}) est désormais prête pour la livraison chez Pressing Pro.\nTotal: ${Number(order.prix_total || order.total || 0).toLocaleString()} FCFA\nAvance payée: ${Number(order.avance_payee || order.avance || 0).toLocaleString()} FCFA\nReste à payer: ${remaining.toLocaleString()} FCFA\n\nNotre livreur vous contactera très bientôt. Merci pour votre confiance !`;
-          } else if (nextStatus === 'a_recuperer') {
-            const remaining = Math.max(0, Number(order.prix_total || order.total || 0) - Number(order.avance_payee || order.avance || 0));
-            text = `Bonjour ${customer.prenom} ${customer.nom},\n\nBonne nouvelle ! Votre commande ${order.identifiant_unique_marquage} (${order.type_article || 'Linge'}) est désormais prête et disponible pour retrait sur place chez Pressing Pro.\nTotal: ${Number(order.prix_total || order.total || 0).toLocaleString()} FCFA\nAvance payée: ${Number(order.avance_payee || order.avance || 0).toLocaleString()} FCFA\nReste à payer: ${remaining.toLocaleString()} FCFA\n\nVous pouvez passer la récupérer à votre convenance. Merci pour votre confiance !`;
-          } else if (nextStatus === 'restitue') {
-            const isDelivery = order.subscription_details?.type_livraison === 'livraison' || order.mode_reglement === 'livraison';
-            const actionLabel = isDelivery ? 'livrée' : 'récupérée';
-            text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} vous a été ${actionLabel} avec succès. Merci pour votre confiance et à bientôt chez Pressing Pro !`;
-          } else if ((order.statut === 'en_attente_validation' || (order.cree_par_livreur && !order.validee_par_caisse)) && nextStatus === 'en_attente') {
-            // Validation caisse depuis le changement de statut
-            const formattedDueDate = formatDateOnly(order.due_date);
-            const remaining = Number(order.prix_total || order.total || 0) - Number(order.avance_payee || order.avance || 0);
-            if (order.is_subscription_order && order.subscription_details) {
-              const det = order.subscription_details;
-              if (det.immediate_subscription) {
-                text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} (${order.type_article}) a bien été enregistrée chez Pressing Pro avec souscription immédiate au forfait ${det.immediate_subscription.name} (${det.immediate_subscription.prix.toLocaleString()} FCFA).\nArticles déposés: ${det.clothes_deducted} vêtements\nNouveau solde restant: ${det.new_balance} vêt.\nAcompte payé: ${Number(order.avance_payee || order.avance || 0).toLocaleString()} FCFA\nReste à payer sur l'abonnement: ${remaining.toLocaleString()} FCFA\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-              } else {
-                text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} (${order.type_article}) a bien été enregistrée chez Pressing Pro via votre forfait ${det.name}.\nArticles déposés: ${det.clothes_deducted} vêtements\nSolde précédent: ${det.previous_balance} vêt.\nNouveau solde restant: ${det.new_balance} vêt.\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-              }
-            } else {
-              text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} (${order.type_article}) a bien été enregistrée chez Pressing Pro.\nTotal: ${Number(order.prix_total || order.total || 0).toLocaleString()} FCFA\nAcompte payé: ${Number(order.avance_payee || order.avance || 0).toLocaleString()} FCFA\nReste à payer: ${remaining.toLocaleString()} FCFA\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-            }
+          let stepId = null;
+          if (nextStatus === 'pret') stepId = 'order_ready';
+          else if (nextStatus === 'a_livrer') stepId = 'order_ready_delivery';
+          else if (nextStatus === 'a_recuperer') stepId = 'order_ready_pickup';
+          else if (nextStatus === 'restitue') stepId = 'order_delivered';
+          else if ((order.statut === 'en_attente_validation' || (order.cree_par_livreur && !order.validee_par_caisse)) && nextStatus === 'en_attente') {
+            stepId = (order.is_subscription_order && order.subscription_details)
+              ? (order.subscription_details.immediate_subscription ? 'order_created_immediate_sub' : 'order_created_subscription')
+              : 'order_cashier_validated';
           }
-          if (text) {
-            sendWhatsAppMessage(customer.telephone, text, customer.indicatif);
+          if (stepId) {
+            const storeName = stores.find(s => s.id === order.store_id)?.nom || '';
+            triggerOrderWhatsApp(stepId, {
+              order,
+              customer,
+              storeName,
+              settings: db.getSettings ? db.getSettings() : {}
+            });
           }
         }
       }
@@ -2556,21 +2545,16 @@ export default function AdminView({ activeTab, onManageStaff }) {
       // Notification WhatsApp : premier message client généré après validation caisse
       const customer = customers.find(c => c.id === order.customer_id);
       if (customer && customer.telephone) {
-        let text = '';
-        const formattedDueDate = formatDateOnly(order.due_date);
-        const remaining = Number(order.prix_total || order.total || 0) - Number(order.avance_payee || order.avance || 0);
-
-        if (order.is_subscription_order && order.subscription_details) {
-          const det = order.subscription_details;
-          if (det.immediate_subscription) {
-            text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} (${order.type_article}) a bien été enregistrée chez Pressing Pro avec souscription immédiate au forfait ${det.immediate_subscription.name} (${det.immediate_subscription.prix.toLocaleString()} FCFA).\nArticles déposés: ${det.clothes_deducted} vêtements\nNouveau solde restant: ${det.new_balance} vêt.\nAcompte payé: ${Number(order.avance_payee || order.avance || 0).toLocaleString()} FCFA\nReste à payer sur l'abonnement: ${remaining.toLocaleString()} FCFA\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-          } else {
-            text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} (${order.type_article}) a bien été enregistrée chez Pressing Pro via votre forfait ${det.name}.\nArticles déposés: ${det.clothes_deducted} vêtements\nSolde précédent: ${det.previous_balance} vêt.\nNouveau solde restant: ${det.new_balance} vêt.\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-          }
-        } else {
-          text = `Bonjour ${customer.prenom} ${customer.nom}, votre commande ${order.identifiant_unique_marquage} (${order.type_article}) a bien été enregistrée chez Pressing Pro.\nTotal: ${Number(order.prix_total || order.total || 0).toLocaleString()} FCFA\nAcompte payé: ${Number(order.avance_payee || order.avance || 0).toLocaleString()} FCFA\nReste à payer: ${remaining.toLocaleString()} FCFA\nDate de livraison prévue: ${formattedDueDate}\nMerci pour votre confiance !`;
-        }
-        sendWhatsAppMessage(customer.telephone, text, customer.indicatif);
+        const stepId = (order.is_subscription_order && order.subscription_details)
+          ? (order.subscription_details.immediate_subscription ? 'order_created_immediate_sub' : 'order_created_subscription')
+          : 'order_cashier_validated';
+        const storeName = stores.find(s => s.id === order.store_id)?.nom || '';
+        triggerOrderWhatsApp(stepId, {
+          order,
+          customer,
+          storeName,
+          settings: db.getSettings ? db.getSettings() : {}
+        });
       }
       alert(`Commande ${order.identifiant_unique_marquage} validée avec succès par la caisse !`);
     } catch (err) {
@@ -2871,6 +2855,7 @@ export default function AdminView({ activeTab, onManageStaff }) {
             activeTab === 'settings_reward' ? 'reward' :
             activeTab === 'settings_receipt' ? 'receipt' :
             activeTab === 'settings_delivery' ? 'delivery' :
+            activeTab === 'settings_whatsapp' ? 'whatsapp' :
             activeTab === 'settings_cloud' ? 'cloud' :
             'delays'
           }
@@ -4583,6 +4568,12 @@ export default function AdminView({ activeTab, onManageStaff }) {
                         <strong>{suggestedFee > 0 ? `${suggestedFee} F` : 'À saisir (> 0 F)'}</strong>
                       </div>
                     )}
+                    {!deliveryFeeRequired && db.hasFreeDeliverySubscription(delivOrder) && (delivOrder.livraison_domicile || delivOrder.with_delivery) && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)' }}>
+                        <span>Livraison à domicile :</span>
+                        <strong>Gratuite (0 FCFA)</strong>
+                      </div>
+                    )}
                     <div style={{ borderTop: '1px dashed var(--border-color)', paddingTop: '0.4rem', marginTop: '0.2rem', display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
                       <span>{deliveryFeeRequired ? 'Total à encaisser:' : 'Reste à payer:'}</span>
                       <strong style={{ color: 'var(--accent)' }}>{totalToCollect} FCFA</strong>
@@ -4908,6 +4899,12 @@ export default function AdminView({ activeTab, onManageStaff }) {
                           </div>
                         )}
 
+                        {db.hasFreeDeliverySubscription(createdOrder) && (createdOrder.livraison_domicile || createdOrder.with_delivery) && (
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#16a34a' }}>
+                            <span style={{ fontWeight: '600' }}>Livraison à domicile :</span>
+                            <span style={{ fontWeight: '700' }}>Gratuite (0 FCFA)</span>
+                          </div>
+                        )}
                         {fraisLivraison > 0 && !db.hasFreeDeliverySubscription(createdOrder) && (
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#2563eb' }}>
                             <span style={{ fontWeight: '600' }}>Frais de livraison :</span>

@@ -156,6 +156,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
 
     var urgency by remember { mutableStateOf("Normal") }
     var homeDelivery by remember { mutableStateOf(false) }
+    var freeDeliverySelected by remember { mutableStateOf(false) }
     var homePickup by remember { mutableStateOf(false) }
     var orderClientLat by remember { mutableStateOf("") }
     var orderClientLng by remember { mutableStateOf("") }
@@ -303,7 +304,8 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
         0.0
     }
     val isFreeDeliverySub = isSubscriptionPayment && KlinUpRepository.isCustomerFreeDeliverySubscription(selectedCustomer)
-    val deliveryFee = if (isFreeDeliverySub) 0.0 else (deliveryCalc?.fee ?: 0.0)
+    val isFreeDelivery = homeDelivery && (isFreeDeliverySub || freeDeliverySelected)
+    val deliveryFee = if (!homeDelivery || isFreeDelivery) 0.0 else (deliveryCalc?.fee ?: 0.0)
     val pickupFee = pickupCalc?.fee ?: 0.0
     val grossTotal = effectiveItemsTotal + expressFee + deliveryFee + pickupFee
     val reductionAmount = reductionText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
@@ -316,6 +318,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
         counts.clear()
         urgency = "Normal"
         homeDelivery = false
+        freeDeliverySelected = false
         homePickup = false
         orderClientLat = ""
         orderClientLng = ""
@@ -996,7 +999,9 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                             OptionToggleRow(
                                 title = "🚚 Livraison à domicile",
                                 subtitle = if (homeDelivery) {
-                                    if (hasValidOrderLocation && deliveryCalc != null) {
+                                    if (isFreeDelivery) {
+                                        "Livraison gratuite sélectionnée (0 FCFA)"
+                                    } else if (hasValidOrderLocation && deliveryCalc != null) {
                                         "${deliveryCalc.zoneLabel} (${deliveryCalc.distanceKm} km) • ${KlinUpRepository.formatFcfa(deliveryCalc.fee)}"
                                     } else {
                                         "Localisation GPS requise pour calculer les frais"
@@ -1007,9 +1012,64 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                 checked = homeDelivery,
                                 onToggle = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    homeDelivery = !homeDelivery
+                                    val next = !homeDelivery
+                                    homeDelivery = next
+                                    if (!next) freeDeliverySelected = false
                                 }
                             )
+
+                            if (homeDelivery) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val paidSelected = !isFreeDelivery
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                if (!isFreeDeliverySub) freeDeliverySelected = false
+                                            },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (paidSelected) BrandBlue.copy(alpha = 0.12f) else CardWhite,
+                                        border = BorderStroke(
+                                            1.5.dp,
+                                            if (paidSelected) BrandBlue else CardBorder
+                                        )
+                                    ) {
+                                        Text(
+                                            text = "Livraison Payante",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (paidSelected) BrandText else InkSecondary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                freeDeliverySelected = true
+                                            },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isFreeDelivery) GreenSuccess.copy(alpha = 0.12f) else CardWhite,
+                                        border = BorderStroke(
+                                            1.5.dp,
+                                            if (isFreeDelivery) GreenSuccess else CardBorder
+                                        )
+                                    ) {
+                                        Text(
+                                            text = "Livraison Gratuite (0 F)",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isFreeDelivery) GreenSuccess else InkSecondary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                        )
+                                    }
+                                }
+                            }
 
                             // Récupération à domicile toggle card
                             OptionToggleRow(
@@ -1554,7 +1614,15 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                 )
                             }
 
-                            if (!isFreeDeliverySub) {
+                            if (isFreeDelivery) {
+                                SummaryLine(
+                                    label = "Livraison à domicile",
+                                    value = "Gratuite (0 FCFA)",
+                                    labelColor = InkSecondary,
+                                    valueColor = GreenSuccess,
+                                    bold = true
+                                )
+                            } else {
                                 SummaryLine(
                                     label = if (homeDelivery && deliveryCalc != null) {
                                         "Frais de livraison (${deliveryCalc.distanceKm} km)"
@@ -1689,7 +1757,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                         return@Button
                                     }
                                 }
-                                if ((homeDelivery || homePickup) && !hasValidOrderLocation) {
+                                if (((homeDelivery && !isFreeDelivery) || homePickup) && !hasValidOrderLocation) {
                                     errorMessage = "Veuillez renseigner les coordonnées GPS (latitude et longitude) du client pour calculer les frais de livraison/récupération."
                                     return@Button
                                 }
@@ -1720,7 +1788,8 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                         pickupFee = pickupFee,
                                         expressFee = expressFee,
                                         homeDelivery = homeDelivery,
-                                        homePickup = homePickup
+                                        homePickup = homePickup,
+                                        freeDelivery = isFreeDelivery
                                     )
                                     isSubmitting = false
                                     if (res.isSuccess) {

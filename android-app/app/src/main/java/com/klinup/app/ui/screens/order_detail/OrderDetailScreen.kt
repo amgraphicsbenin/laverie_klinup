@@ -516,6 +516,34 @@ fun OrderDetailScreen(
                                 )
                             }
 
+                            if (KlinUpRepository.hasFreeDelivery(order)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Livraison à domicile", fontSize = 14.sp, color = InkMuted)
+                                    Text(
+                                        "Gratuite (0 FCFA)",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GreenPaid
+                                    )
+                                }
+                            } else if (order.fraisLivraison > 0.0) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Frais de livraison", fontSize = 14.sp, color = InkMuted)
+                                    Text(
+                                        "+${KlinUpRepository.formatFcfa(order.fraisLivraison)}",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandText
+                                    )
+                                }
+                            }
+
                             HorizontalDivider(color = appColors.divider)
 
                             Row(

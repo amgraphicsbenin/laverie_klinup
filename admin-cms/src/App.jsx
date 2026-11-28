@@ -2071,6 +2071,10 @@ function App() {
                     onClick={() => selectMenu('settings_delivery')}>
                     Frais Récupération &amp; Livraison
                   </div>
+                  <div className={`sidebar-flyout-item${adminMenu === 'settings_whatsapp' ? ' active' : ''}`}
+                    onClick={() => selectMenu('settings_whatsapp')}>
+                    Messages WhatsApp
+                  </div>
                   <div className={`sidebar-flyout-item${adminMenu === 'settings_cloud' ? ' active' : ''}`}
                     onClick={() => selectMenu('settings_cloud')}>
                     Configuration Système
@@ -2096,6 +2100,10 @@ function App() {
                       <div className={`sidebar-submenu-item${adminMenu === 'settings_delivery' ? ' active' : ''}`}
                         onClick={() => selectMenu('settings_delivery')}>
                         Frais Récupération & Livraison
+                      </div>
+                      <div className={`sidebar-submenu-item${adminMenu === 'settings_whatsapp' ? ' active' : ''}`}
+                        onClick={() => selectMenu('settings_whatsapp')}>
+                        Messages WhatsApp
                       </div>
                       <div className={`sidebar-submenu-item${adminMenu === 'settings_cloud' ? ' active' : ''}`}
                         onClick={() => selectMenu('settings_cloud')}>
@@ -2174,8 +2182,9 @@ function App() {
                 adminMenu === 'settings_reward' ? "Paramètres - Reward & Fidélité" :
                   adminMenu === 'settings_receipt' ? "Paramètres - Reçus & Imprimante" :
                     adminMenu === 'settings_delivery' ? "Paramètres - Frais de Livraison par Zone (GPS)" :
-                      adminMenu === 'settings_cloud' ? "Paramètres - Configuration Système" :
-                        "Paramètres Système"
+                      adminMenu === 'settings_whatsapp' ? "Paramètres - Messages WhatsApp Clients" :
+                        adminMenu === 'settings_cloud' ? "Paramètres - Configuration Système" :
+                          "Paramètres Système"
               )}
             </h1>
             <p style={{ marginTop: '0.15rem' }}>
@@ -2194,8 +2203,9 @@ function App() {
                 adminMenu === 'settings_reward' ? "Configuration du programme de fidélité et catalogue de récompenses." :
                   adminMenu === 'settings_receipt' ? "Personnalisation des entêtes, pieds de page et formats d'impression." :
                     adminMenu === 'settings_delivery' ? "Tarification des frais de livraison par zone kilométrique et coordonnées GPS." :
-                      adminMenu === 'settings_cloud' ? "Base de données, synchronisation cloud et intégrations système (Trello, API)." :
-                        "Configuration globale des délais et majorations d'urgence de la laverie."
+                      adminMenu === 'settings_whatsapp' ? "Configuration complète des messages WhatsApp automatiques de la création à la livraison." :
+                        adminMenu === 'settings_cloud' ? "Base de données, synchronisation cloud et intégrations système (Trello, API)." :
+                          "Configuration globale des délais et majorations d'urgence de la laverie."
               )}
             </p>
           </div>

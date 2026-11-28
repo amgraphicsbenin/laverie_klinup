@@ -79,6 +79,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.klinup.app.data.models.Expense
+import com.klinup.app.data.models.ExpenseCatalog
 import com.klinup.app.data.models.Order
 import com.klinup.app.data.repository.KlinUpRepository
 import com.klinup.app.ui.components.bouncyClickable
@@ -105,6 +107,12 @@ private enum class KpiKind(
         label = "CA Mensuel",
         primaryColor = Color(0xFF1A01DB),
         secondaryColor = Color(0xFF4F46E5)
+    ),
+    DEPENSES(
+        key = "depenses",
+        label = "Dépenses",
+        primaryColor = Color(0xFFBE123C),
+        secondaryColor = Color(0xFFE11D48)
     ),
     PANIER_MOYEN(
         key = "panier_moyen",
@@ -191,6 +199,7 @@ fun KpiDetailScreen(
     var selectedBarIndex by remember(selectedKpi, chartRange) { mutableIntStateOf(-1) }
 
     val allOrders by KlinUpRepository.orders.collectAsState()
+    val allExpenses by KlinUpRepository.expenses.collectAsState()
     val selectedStoreId by KlinUpRepository.selectedStoreId.collectAsState()
 
     val storeOrders = remember(allOrders, selectedStoreId) {
@@ -200,9 +209,16 @@ fun KpiDetailScreen(
             allOrders.filter { it.storeId == selectedStoreId }
         }
     }
+    val storeExpenses = remember(allExpenses, selectedStoreId) {
+        if (selectedStoreId.isNullOrBlank() || selectedStoreId == "all" || selectedStoreId == "GLOBAL") {
+            allExpenses
+        } else {
+            allExpenses.filter { it.storeId == selectedStoreId }
+        }
+    }
 
-    val model = remember(storeOrders, selectedKpi) {
-        buildKpiDetailModel(selectedKpi, storeOrders)
+    val model = remember(storeOrders, storeExpenses, selectedKpi) {
+        buildKpiDetailModel(selectedKpi, storeOrders, storeExpenses)
     }
 
     val activePoints = if (chartRange == "7 jours") model.sevenDaysPoints else model.sixMonthsPoints
@@ -612,10 +628,26 @@ private fun AnimatedKpiHeroIcon(
                 }
                 drawPath(arrow, color = tint, style = stroke)
                 drawCircle(
-                    color = tint.copy(alpha = 0.3f + 0.5f * pulse),
-                    radius = w * (0.07f + 0.04f * pulse),
+                    color = tint,
+                    radius = w * (0.065f + 0.025f * pulse),
                     center = Offset(w * 0.88f, h * (0.24f - 0.04f * pulse))
                 )
+            }
+            KpiKind.DEPENSES -> {
+                // Animated downward expense trend
+                val path = Path().apply {
+                    moveTo(w * 0.1f, h * 0.28f)
+                    lineTo(w * 0.38f, h * (0.52f + 0.04f * pulse))
+                    lineTo(w * 0.56f, h * (0.40f + 0.03f * pulse))
+                    lineTo(w * 0.88f, h * (0.76f + 0.04f * pulse))
+                }
+                drawPath(path, color = tint, style = stroke)
+                val arrow = Path().apply {
+                    moveTo(w * 0.68f, h * (0.76f + 0.04f * pulse))
+                    lineTo(w * 0.88f, h * (0.76f + 0.04f * pulse))
+                    lineTo(w * 0.88f, h * (0.56f + 0.04f * pulse))
+                }
+                drawPath(arrow, color = tint, style = stroke)
             }
             KpiKind.PANIER_MOYEN -> {
                 // Animated ShoppingBag with gentle bounce
@@ -1219,12 +1251,19 @@ private fun collectedAmount(order: Order): Double {
     else order.avancePayee.coerceIn(0.0, order.prixTotal)
 }
 
-private fun buildKpiDetailModel(kind: KpiKind, storeOrders: List<Order>): KpiDetailUiModel {
+private fun buildKpiDetailModel(
+    kind: KpiKind,
+    storeOrders: List<Order>,
+    storeExpenses: List<Expense> = emptyList()
+): KpiDetailUiModel {
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     val nonCancelled = storeOrders.filter { it.statut != "annule" }
     val dated = nonCancelled.map { it to parseOrderDate(it.createdAt.orEmpty(), zone) }
     val allDated = storeOrders.map { it to parseOrderDate(it.createdAt.orEmpty(), zone) }
+    val datedExpenses = storeExpenses.map { exp ->
+        exp to parseOrderDate(exp.expenseDate.ifBlank { exp.createdAt.orEmpty() }, zone)
+    }
 
     val slicePalette = listOf(
         Color(0xFF4F46E5),
@@ -1268,41 +1307,46 @@ private fun buildKpiDetailModel(kind: KpiKind, storeOrders: List<Order>): KpiDet
             val prevMonth = today.minusMonths(1)
             val curOrders = dated.filter { it.second?.year == today.year && it.second?.month == today.month }.map { it.first }
             val prevOrders = dated.filter { it.second?.year == prevMonth.year && it.second?.month == prevMonth.month }.map { it.first }
-            val curCa = curOrders.sumOf { it.prixTotal }
-            val prevCa = prevOrders.sumOf { it.prixTotal }
-            val totalCa = nonCancelled.sumOf { it.prixTotal }
+            val curExp = datedExpenses.filter { it.second?.year == today.year && it.second?.month == today.month }.sumOf { it.first.amount }
+            val prevExp = datedExpenses.filter { it.second?.year == prevMonth.year && it.second?.month == prevMonth.month }.sumOf { it.first.amount }
+            val totalExp = storeExpenses.sumOf { it.amount }
+            val curGrossCa = curOrders.sumOf { it.prixTotal }
+            val prevGrossCa = prevOrders.sumOf { it.prixTotal }
+            val curCa = curGrossCa - curExp
+            val prevCa = prevGrossCa - prevExp
+            val totalCa = nonCancelled.sumOf { it.prixTotal } - totalExp
             val trendPct = if (prevCa <= 0.0) (if (curCa > 0) 100 else 0) else (((curCa - prevCa) / prevCa) * 100.0).roundToInt()
             val sign = if (trendPct >= 0) "+" else ""
-            val avgDaily = if (today.dayOfMonth > 0) curCa / today.dayOfMonth else 0.0
 
             val byService = nonCancelled
                 .groupBy { it.typeService.ifBlank { "Classique" } }
                 .entries
                 .sortedByDescending { e -> e.value.sumOf { it.prixTotal } }
                 .take(4)
-            val slices = if (totalCa <= 0.0) emptyList() else byService.mapIndexed { idx, (svc, list) ->
+            val grossTotalCa = nonCancelled.sumOf { it.prixTotal }
+            val slices = if (grossTotalCa <= 0.0) emptyList() else byService.mapIndexed { idx, (svc, list) ->
                 val sum = list.sumOf { it.prixTotal }
                 BreakdownSlice(
                     label = svc,
                     value = sum,
                     formattedValue = "${KlinUpRepository.formatFcfa(sum)} • ${list.size} cmd",
-                    percentage = (sum / totalCa).toFloat(),
+                    percentage = (sum / grossTotalCa).toFloat(),
                     color = slicePalette[idx % slicePalette.size]
                 )
             }
 
             KpiDetailUiModel(
                 kind = kind,
-                heroTitle = "Chiffre d'Affaires Mensuel",
+                heroTitle = "CA Net Mensuel",
                 heroValue = KlinUpRepository.formatFcfa(curCa),
                 heroBadge = "$sign$trendPct% vs mois dernier",
-                heroSubLeftLabel = "Mois précédent",
+                heroSubLeftLabel = "Mois précédent (Net)",
                 heroSubLeftValue = KlinUpRepository.formatFcfa(prevCa),
-                heroSubRightLabel = "CA Cumulé total",
+                heroSubRightLabel = "CA Net Cumulé",
                 heroSubRightValue = KlinUpRepository.formatFcfa(totalCa),
                 statTiles = listOf(
-                    StatTileData("Commandes (mois)", "${curOrders.size}", "Hors annulations"),
-                    StatTileData("Moyenne / jour", KlinUpRepository.formatFcfa(avgDaily), "Sur ${today.dayOfMonth} jours"),
+                    StatTileData("CA Brut (mois)", KlinUpRepository.formatFcfa(curGrossCa), "${curOrders.size} commandes"),
+                    StatTileData("Dépenses (mois)", "-${KlinUpRepository.formatFcfa(curExp)}", "Déduites du CA"),
                     StatTileData("Express / Urgent", "${curOrders.count { it.niveauUrgence != "normal" }}", "Commandes prioritaires"),
                     StatTileData("Abonnements", "${curOrders.count { it.isSubscriptionOrder }}", "Commandes forfait")
                 ),
@@ -1313,11 +1357,94 @@ private fun buildKpiDetailModel(kind: KpiKind, storeOrders: List<Order>): KpiDet
                 breakdownCenterTop = "${byService.size}",
                 breakdownCenterBottom = "services",
                 slices = slices,
-                insightTitle = "Analyse Chiffre d'Affaires",
+                insightTitle = "Analyse Chiffre d'Affaires Net",
                 insightMessage = if (curCa >= prevCa) {
-                    "Bonne dynamique ce mois-ci avec ${KlinUpRepository.formatFcfa(curCa)} générés sur ${curOrders.size} commandes actives ou finalisées."
+                    "Bonne dynamique ce mois-ci avec un CA net de ${KlinUpRepository.formatFcfa(curCa)} (brut ${KlinUpRepository.formatFcfa(curGrossCa)} moins ${KlinUpRepository.formatFcfa(curExp)} de dépenses)."
                 } else {
-                    "Le chiffre d'affaires est en retrait de ${KlinUpRepository.formatFcfa(prevCa - curCa)} par rapport au mois précédent. Misez sur les relances clients et les options Express."
+                    "Le CA net est de ${KlinUpRepository.formatFcfa(curCa)} après ${KlinUpRepository.formatFcfa(curExp)} de dépenses ce mois-ci."
+                }
+            )
+        }
+
+        KpiKind.DEPENSES -> {
+            val prevMonth = today.minusMonths(1)
+            val curExpList = datedExpenses.filter { it.second?.year == today.year && it.second?.month == today.month }.map { it.first }
+            val prevExpList = datedExpenses.filter { it.second?.year == prevMonth.year && it.second?.month == prevMonth.month }.map { it.first }
+            val curExp = curExpList.sumOf { it.amount }
+            val prevExp = prevExpList.sumOf { it.amount }
+            val totalExp = storeExpenses.sumOf { it.amount }
+            val trendPct = if (prevExp <= 0.0) (if (curExp > 0) 100 else 0) else (((curExp - prevExp) / prevExp) * 100.0).roundToInt()
+            val sign = if (trendPct >= 0) "+" else ""
+            val avgExp = if (curExpList.isEmpty()) 0.0 else curExp / curExpList.size
+            val maxExp = curExpList.maxOfOrNull { it.amount } ?: 0.0
+
+            val sevenDaysExp = (6 downTo 0).map { offset ->
+                val day = today.minusDays(offset.toLong())
+                val dayExp = datedExpenses.filter { it.second == day }.map { it.first }
+                val v = dayExp.sumOf { it.amount }
+                val lbl = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.FRENCH)
+                    .replace(".", "")
+                    .replaceFirstChar { it.uppercase() }
+                    .take(3)
+                ChartPoint(label = lbl, value = v, formattedValue = KlinUpRepository.formatFcfa(v), count = dayExp.size)
+            }
+            val sixMonthsExp = (5 downTo 0).map { offset ->
+                val monthDate = today.minusMonths(offset.toLong())
+                val mExp = datedExpenses.filter {
+                    val d = it.second
+                    d != null && d.year == monthDate.year && d.month == monthDate.month
+                }.map { it.first }
+                val v = mExp.sumOf { it.amount }
+                val lbl = monthDate.month.getDisplayName(TextStyle.SHORT, Locale.FRENCH)
+                    .replace(".", "")
+                    .replaceFirstChar { it.uppercase() }
+                    .take(3)
+                ChartPoint(label = lbl, value = v, formattedValue = KlinUpRepository.formatFcfa(v), count = mExp.size)
+            }
+
+            val byCategory = storeExpenses
+                .groupBy { ExpenseCatalog.categoryLabel(it.category) }
+                .entries
+                .sortedByDescending { e -> e.value.sumOf { it.amount } }
+                .take(4)
+            val slices = if (totalExp <= 0.0) emptyList() else byCategory.mapIndexed { idx, (cat, list) ->
+                val sum = list.sumOf { it.amount }
+                BreakdownSlice(
+                    label = cat,
+                    value = sum,
+                    formattedValue = "${KlinUpRepository.formatFcfa(sum)} • ${list.size} dép.",
+                    percentage = (sum / totalExp).toFloat(),
+                    color = slicePalette[idx % slicePalette.size]
+                )
+            }
+
+            KpiDetailUiModel(
+                kind = kind,
+                heroTitle = "Dépenses Mensuelles",
+                heroValue = KlinUpRepository.formatFcfa(curExp),
+                heroBadge = "$sign$trendPct% vs mois dernier",
+                heroSubLeftLabel = "Mois précédent",
+                heroSubLeftValue = KlinUpRepository.formatFcfa(prevExp),
+                heroSubRightLabel = "Total cumulé",
+                heroSubRightValue = KlinUpRepository.formatFcfa(totalExp),
+                statTiles = listOf(
+                    StatTileData("Dépenses (mois)", "${curExpList.size}", "Opérations ce mois"),
+                    StatTileData("Dépense moyenne", KlinUpRepository.formatFcfa(avgExp), "Par opération"),
+                    StatTileData("Plus grosse dépense", KlinUpRepository.formatFcfa(maxExp), "Ce mois-ci"),
+                    StatTileData("Total opérations", "${storeExpenses.size}", "Toutes périodes")
+                ),
+                chartTitle = "Évolution des Dépenses",
+                sevenDaysPoints = sevenDaysExp,
+                sixMonthsPoints = sixMonthsExp,
+                breakdownTitle = "Répartition par catégorie",
+                breakdownCenterTop = "${byCategory.size}",
+                breakdownCenterBottom = "catégories",
+                slices = slices,
+                insightTitle = "Analyse des Dépenses",
+                insightMessage = if (curExpList.isEmpty()) {
+                    "Aucune dépense enregistrée pour le mois en cours."
+                } else {
+                    "Vous avez enregistré ${curExpList.size} dépense(s) ce mois-ci pour un total de ${KlinUpRepository.formatFcfa(curExp)}, déduit du chiffre d'affaires net."
                 }
             )
         }

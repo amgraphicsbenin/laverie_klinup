@@ -137,6 +137,19 @@ fun OrderPaymentSettlementDialog(
                                     color = colors.amberText
                                 )
                             }
+                        } else if (KlinUpRepository.hasFreeDelivery(order)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Livraison à domicile :", fontSize = 12.sp, color = colors.inkSecondary)
+                                Text(
+                                    text = "Gratuite (0 FCFA)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.greenText
+                                )
+                            }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

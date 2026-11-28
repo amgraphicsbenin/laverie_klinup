@@ -1329,10 +1329,16 @@ object KlinUpRepository {
         return false
     }
 
+    fun hasFreeDelivery(order: Order): Boolean {
+        if (hasFreeDeliverySubscription(order)) return true
+        if (order.subscriptionDetails?.livraisonGratuite == true) return true
+        return (order.livraisonDomicile || order.subscriptionDetails?.livraisonDomicile == true) && order.fraisLivraison <= 0.0
+    }
+
     fun requiresDeliveryFeeOnCompletion(order: Order, targetStatus: String): Boolean {
         if (targetStatus != "restitue") return false
         if (order.statut !in setOf("a_livrer", "en_cours_livraison")) return false
-        if (hasFreeDeliverySubscription(order)) return false
+        if (hasFreeDelivery(order)) return false
         return !hasDeliveryOption(order)
     }
 
@@ -1482,7 +1488,8 @@ object KlinUpRepository {
         pickupFee: Double = 0.0,
         expressFee: Double = 0.0,
         homeDelivery: Boolean = false,
-        homePickup: Boolean = false
+        homePickup: Boolean = false,
+        freeDelivery: Boolean = false
     ): Result<Pair<Order, Customer>> {
         return safeApiCatching(
             actionHint = "créer la commande",
@@ -1547,7 +1554,8 @@ object KlinUpRepository {
             }
 
             val freeDeliverySub = isSubOrder && isCustomerFreeDeliverySubscription(resolvedCustomer)
-            val effectiveDeliveryFee = if (freeDeliverySub) 0.0 else deliveryFee.coerceAtLeast(0.0)
+            val isFreeDelivery = freeDeliverySub || (homeDelivery && freeDelivery)
+            val effectiveDeliveryFee = if (isFreeDelivery) 0.0 else deliveryFee.coerceAtLeast(0.0)
             val itemsTotal = if (isSubOrder) 0.0 else selectedItems.sumOf { it.prix * it.quantite }
             val grossTotal = itemsTotal + expressFee.coerceAtLeast(0.0) + effectiveDeliveryFee + pickupFee.coerceAtLeast(0.0)
             val total = (grossTotal - reduction).coerceAtLeast(0.0)
@@ -1562,7 +1570,7 @@ object KlinUpRepository {
                     vetementsInclus = if (isSubOrder) activeSub?.totalClothes else null,
                     usedClothes = if (isSubOrder) totalClothesCount else null,
                     totalClothes = if (isSubOrder) activeSub?.totalClothes else null,
-                    livraisonGratuite = freeDeliverySub,
+                    livraisonGratuite = isFreeDelivery,
                     fraisRecuperation = if (effectivePickupFee > 0.0) effectivePickupFee else null,
                     withPickup = if (hasPickupFlag) true else null,
                     fraisLivraison = if (effectiveDeliveryFee > 0.0) effectiveDeliveryFee else null,

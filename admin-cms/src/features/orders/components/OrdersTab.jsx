@@ -1205,6 +1205,12 @@ export default function OrdersTab({
                                       </div>
                                     )}
 
+                                    {db.hasFreeDeliverySubscription(order) && (order.livraison_domicile || order.with_delivery) && (
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#10b981' }}>
+                                        <span style={{ whiteSpace: 'nowrap' }}>Livraison à domicile :</span>
+                                        <strong>Gratuite (0 FCFA)</strong>
+                                      </div>
+                                    )}
                                     {Number(order.frais_livraison || 0) > 0 && !db.hasFreeDeliverySubscription(order) && (
                                       <div style={{ display: 'flex', justifyContent: 'space-between', color: '#3b82f6' }}>
                                         <span style={{ whiteSpace: 'nowrap' }}>Frais de Livraison{order.distance_km ? ` (${order.distance_km} km)` : ''} :</span>
