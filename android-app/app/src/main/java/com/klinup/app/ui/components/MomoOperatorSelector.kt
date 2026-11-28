@@ -39,7 +39,8 @@ object MomoOperators {
     val list = listOf(
         MomoOperatorOption("MTN", "MTN", R.drawable.logo_mtn, Color(0xFFFFCC00)),
         MomoOperatorOption("MOOV", "MOOV", R.drawable.logo_moov, Color(0xFF0057A8)),
-        MomoOperatorOption("CELTIS", "CELTIS", R.drawable.logo_celtis, Color(0xFFE30613))
+        MomoOperatorOption("CELTIS", "CELTIS", R.drawable.logo_celtis, Color(0xFFE30613)),
+        MomoOperatorOption("AIRTEL", "AIRTEL", R.drawable.logo_airtel, Color(0xFFED1C24))
     )
 }
 
@@ -93,7 +94,9 @@ fun MomoOperatorSelector(
                         )
                         Text(
                             text = op.label,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            softWrap = false,
                             fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             color = if (isSelected) colors.inkPrimary else colors.inkSecondary
                         )

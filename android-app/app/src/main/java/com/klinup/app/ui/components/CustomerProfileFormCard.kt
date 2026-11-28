@@ -544,7 +544,7 @@ fun CustomerProfileFormCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    listOf("Plié", "Sur Cintre").forEach { option ->
+                    listOf("Plié", "Sur Cintre", "Mixte").forEach { option ->
                         val isSelected = pref.equals(option, ignoreCase = true)
                         Surface(
                             onClick = {
@@ -557,13 +557,15 @@ fun CustomerProfileFormCard(
                             border = if (isSelected) null else BorderStroke(1.dp, InnerBorder)
                         ) {
                             Box(
-                                modifier = Modifier.padding(vertical = 13.dp),
+                                modifier = Modifier.padding(vertical = 13.dp, horizontal = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = option,
-                                    fontSize = 14.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     color = if (isSelected) Color.White else InkPrimary
                                 )
                             }

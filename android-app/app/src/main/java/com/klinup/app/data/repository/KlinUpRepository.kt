@@ -1720,6 +1720,7 @@ object KlinUpRepository {
             "mtn_momo", "mtn" -> "Mobile Money (MTN)"
             "moov_money", "moov" -> "Mobile Money (Moov)"
             "celtis_cash", "celtis", "celtiis" -> "Mobile Money (Celtis)"
+            "airtel_money", "airtel" -> "Mobile Money (Airtel)"
             "mobile_money" -> "Mobile Money"
             else -> order.modeReglement
         }

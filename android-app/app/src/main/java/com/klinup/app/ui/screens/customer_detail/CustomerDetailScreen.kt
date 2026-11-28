@@ -1240,8 +1240,13 @@ fun CustomerDetailScreen(
         var lat by remember(customer.id) { mutableStateOf(initialCoords?.first?.toString() ?: "") }
         var lng by remember(customer.id) { mutableStateOf(initialCoords?.second?.toString() ?: "") }
         var preference by remember(customer.id) {
+            val rawPref = customer.preferencesPliage.orEmpty()
             mutableStateOf(
-                if ((customer.preferencesPliage ?: "").contains("cintre", ignoreCase = true)) "Sur Cintre" else "Plié"
+                when {
+                    rawPref.contains("mixte", ignoreCase = true) -> "Mixte"
+                    rawPref.contains("cintre", ignoreCase = true) -> "Sur Cintre"
+                    else -> "Plié"
+                }
             )
         }
 

@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -649,35 +648,13 @@ private fun NotificationRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
                 .alpha(if (notif.isRead) 0.76f else 1f)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Barre verticale d'accentuation pour les notifications non lues
-            if (!notif.isRead) {
-                Box(
-                    modifier = Modifier
-                        .padding(start = 5.dp, top = 12.dp, bottom = 12.dp)
-                        .width(3.5.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(accentColor)
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(
-                        start = if (notif.isRead) 14.dp else 10.dp,
-                        end = 14.dp,
-                        top = 13.dp,
-                        bottom = 13.dp
-                    ),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Médaillon icône squircle avec bordure teintée
-                Surface(
+            // Médaillon icône squircle avec bordure teintée
+            Surface(
                     shape = RoundedCornerShape(13.dp),
                     color = badgeBg,
                     border = BorderStroke(1.dp, accentColor.copy(alpha = 0.16f)),
@@ -808,7 +785,6 @@ private fun NotificationRowCard(
                     }
                 }
             }
-        }
     }
 }
 
