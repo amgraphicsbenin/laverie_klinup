@@ -141,6 +141,7 @@ fun CustomerDetailScreen(
     var rewardSheetTab by remember { mutableStateOf<String?>(null) } // "redeem" | "adjust"
 
     val rewardAdjustments by KlinUpRepository.rewardAdjustments.collectAsState()
+    val allOrders by KlinUpRepository.orders.collectAsState()
     val currentUser by KlinUpRepository.currentUser.collectAsState()
     val canValidateAdjustments = KlinUpRepository.canValidateRewardAdjustments(currentUser)
 
@@ -1051,6 +1052,178 @@ fun CustomerDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
+                            }
+                        }
+                    }
+
+                    // ── Historique des abonnements du client ──
+                    val customerOrders = remember(allOrders, customer.id) {
+                        allOrders.filter { it.customerId == customer.id }
+                    }
+                    val subHistory = remember(customer.id, customer.activeSubscription, customerOrders) {
+                        data class SubHistItem(
+                            val id: String,
+                            val planName: String,
+                            val totalClothes: Int,
+                            var usedClothes: Int,
+                            var remainingClothes: Int,
+                            var lastBalance: Int?,
+                            val startDate: String?,
+                            var endDate: String?,
+                            var exhausted: Boolean,
+                            val isActive: Boolean
+                        )
+                        val subOrders = customerOrders
+                            .filter {
+                                it.isSubscriptionOrder ||
+                                    it.modeReglement.equals("abonnement", ignoreCase = true) ||
+                                    it.subscriptionDetails?.planName != null
+                            }
+                            .sortedBy { it.createdAt.orEmpty() }
+
+                        val entries = mutableListOf<SubHistItem>()
+                        var current: SubHistItem? = null
+                        for (ord in subOrders) {
+                            val det = ord.subscriptionDetails
+                            val planName = det?.planName?.takeIf { it.isNotBlank() } ?: "Abonnement"
+                            val total = (det?.totalClothes ?: det?.vetementsInclus ?: 25).coerceAtLeast(1)
+                            val deducted = det?.clothesDeducted ?: det?.vetementsUtilises ?: det?.usedClothes ?: 0
+                            val newBal = det?.newBalance
+                            val prevBal = det?.previousBalance
+                            val isNew = current == null ||
+                                current.planName != planName ||
+                                current.exhausted ||
+                                (prevBal != null && current.lastBalance != null && prevBal > current.lastBalance!!)
+                            if (isNew) {
+                                current?.let { entries.add(it) }
+                                current = SubHistItem(
+                                    id = "sub_${ord.id}",
+                                    planName = planName,
+                                    totalClothes = total,
+                                    usedClothes = deducted,
+                                    remainingClothes = newBal ?: (total - deducted).coerceAtLeast(0),
+                                    lastBalance = newBal,
+                                    startDate = ord.createdAt,
+                                    endDate = ord.createdAt,
+                                    exhausted = newBal != null && newBal <= 0,
+                                    isActive = false
+                                )
+                            } else {
+                                current!!.usedClothes += deducted
+                                current.endDate = ord.createdAt
+                                if (newBal != null) {
+                                    current.remainingClothes = newBal
+                                    current.lastBalance = newBal
+                                    if (newBal <= 0) current.exhausted = true
+                                }
+                            }
+                        }
+                        current?.let { entries.add(it) }
+
+                        val curActive = customer.activeSubscription
+                        if (curActive != null) {
+                            val idx = entries.indexOfLast { !it.exhausted && it.planName == curActive.name }
+                            val activeEntry = SubHistItem(
+                                id = "sub_active",
+                                planName = curActive.name.ifBlank { "Abonnement actif" },
+                                totalClothes = curActive.totalClothes.coerceAtLeast(1),
+                                usedClothes = (curActive.totalClothes - curActive.remainingClothes).coerceAtLeast(0),
+                                remainingClothes = curActive.remainingClothes.coerceAtLeast(0),
+                                lastBalance = curActive.remainingClothes,
+                                startDate = curActive.subscribedAt ?: entries.getOrNull(idx)?.startDate,
+                                endDate = curActive.expiresAt ?: curActive.endDate,
+                                exhausted = curActive.isExhausted,
+                                isActive = true
+                            )
+                            if (idx >= 0) entries[idx] = activeEntry else entries.add(activeEntry)
+                        }
+                        entries.reversed()
+                    }
+
+                    HorizontalDivider(color = appColors.divider)
+
+                    Text(
+                        text = "Historique des abonnements (${subHistory.size})",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = InkPrimary
+                    )
+
+                    if (subHistory.isEmpty()) {
+                        Text(
+                            text = "Aucun abonnement enregistré pour ce client.",
+                            fontSize = 12.sp,
+                            color = InkMuted
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            subHistory.forEach { h ->
+                                val badgeLabel = when {
+                                    h.exhausted -> "Épuisé"
+                                    h.isActive -> "Actif"
+                                    else -> "Terminé"
+                                }
+                                val badgeColor = when {
+                                    h.exhausted -> appColors.redText
+                                    h.isActive -> appColors.greenText
+                                    else -> InkMuted
+                                }
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = appColors.cardSubtleBg,
+                                    border = BorderStroke(1.dp, appColors.innerBorder)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = h.planName,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = InkPrimary
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(50),
+                                                    color = badgeColor.copy(alpha = 0.14f)
+                                                ) {
+                                                    Text(
+                                                        text = badgeLabel,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = badgeColor,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            val startTxt = KlinUpRepository.formatShortDate(h.startDate)
+                                            val endTxt = KlinUpRepository.formatShortDate(h.endDate)
+                                            Text(
+                                                text = if (h.isActive) "Souscrit : $startTxt • Expire : $endTxt" else "Du $startTxt au $endTxt",
+                                                fontSize = 11.sp,
+                                                color = InkMuted
+                                            )
+                                        }
+                                        Text(
+                                            text = "${h.usedClothes} / ${h.totalClothes} vêt.",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = BrandText
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

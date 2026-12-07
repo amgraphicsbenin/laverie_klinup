@@ -1603,6 +1603,141 @@ export default function CustomersTab({
                       )}
                     </div>
 
+                    {/* Historique des abonnements du client */}
+                    {(() => {
+                      const clientSubOrders = (orders || [])
+                        .filter(o => o.customer_id === activeCustomer.id && (o.is_subscription_order || o.mode_reglement === 'abonnement' || o.subscription_details?.name || o.subscription_details?.plan_name))
+                        .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+
+                      const historyEntries = [];
+                      let currentCycle = null;
+
+                      for (const ord of clientSubOrders) {
+                        const det = ord.subscription_details || {};
+                        const planName = det.immediate_subscription?.name || det.name || det.plan_name || 'Abonnement';
+                        const totalClothes = Number(det.total_clothes || det.vetements_inclus || 25);
+                        const deducted = Number(det.clothes_deducted ?? det.vetements_utilises ?? det.used_clothes ?? 0);
+                        const newBal = det.new_balance !== undefined && det.new_balance !== null ? Number(det.new_balance) : null;
+                        const prevBal = det.previous_balance !== undefined && det.previous_balance !== null ? Number(det.previous_balance) : null;
+                        const isNewCycle = !currentCycle ||
+                          !!det.immediate_subscription ||
+                          currentCycle.planName !== planName ||
+                          currentCycle.exhausted ||
+                          (prevBal !== null && currentCycle.lastBalance !== null && prevBal > currentCycle.lastBalance);
+
+                        if (isNewCycle) {
+                          if (currentCycle) historyEntries.push(currentCycle);
+                          currentCycle = {
+                            id: `sub_hist_${ord.id}`,
+                            planName,
+                            totalClothes,
+                            usedClothes: deducted,
+                            remainingClothes: newBal !== null ? newBal : Math.max(0, totalClothes - deducted),
+                            lastBalance: newBal,
+                            startDate: ord.created_at,
+                            endDate: ord.created_at,
+                            exhausted: newBal !== null && newBal <= 0,
+                            isActive: false
+                          };
+                        } else {
+                          currentCycle.usedClothes += deducted;
+                          currentCycle.endDate = ord.created_at;
+                          if (newBal !== null) {
+                            currentCycle.remainingClothes = newBal;
+                            currentCycle.lastBalance = newBal;
+                            if (newBal <= 0) currentCycle.exhausted = true;
+                          }
+                        }
+                      }
+                      if (currentCycle) historyEntries.push(currentCycle);
+
+                      const activeSub = activeCustomer.active_subscription;
+                      if (activeSub) {
+                        const matchingIdx = historyEntries.findIndex(
+                          h => !h.exhausted && h.planName === activeSub.name
+                        );
+                        if (matchingIdx >= 0) {
+                          historyEntries[matchingIdx] = {
+                            ...historyEntries[matchingIdx],
+                            totalClothes: Number(activeSub.total_clothes || historyEntries[matchingIdx].totalClothes),
+                            remainingClothes: Number(activeSub.remaining_clothes ?? 0),
+                            usedClothes: Math.max(0, Number(activeSub.total_clothes || 0) - Number(activeSub.remaining_clothes || 0)),
+                            startDate: activeSub.subscribed_at || historyEntries[matchingIdx].startDate,
+                            endDate: activeSub.expires_at || historyEntries[matchingIdx].endDate,
+                            isActive: true,
+                            exhausted: Number(activeSub.remaining_clothes || 0) <= 0
+                          };
+                        } else {
+                          historyEntries.push({
+                            id: 'sub_hist_active',
+                            planName: activeSub.name || 'Abonnement actif',
+                            totalClothes: Number(activeSub.total_clothes || 25),
+                            usedClothes: Math.max(0, Number(activeSub.total_clothes || 0) - Number(activeSub.remaining_clothes || 0)),
+                            remainingClothes: Number(activeSub.remaining_clothes || 0),
+                            startDate: activeSub.subscribed_at,
+                            endDate: activeSub.expires_at,
+                            isActive: true,
+                            exhausted: Number(activeSub.remaining_clothes || 0) <= 0
+                          });
+                        }
+                      }
+
+                      const sortedHistory = [...historyEntries].reverse();
+
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                          <h4 style={{ fontSize: '0.92rem', fontWeight: 600, fontFamily: 'var(--font-title)', margin: 0, color: 'var(--text-primary)' }}>
+                            Historique des Abonnements ({sortedHistory.length})
+                          </h4>
+                          {sortedHistory.length === 0 ? (
+                            <div style={{ padding: '0.9rem', borderRadius: '12px', border: '1px dashed var(--border-color)', textAlign: 'center', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                              Aucun abonnement enregistré pour ce client.
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '190px', overflowY: 'auto' }}>
+                              {sortedHistory.map((h) => {
+                                const isExpired = h.isActive && h.endDate && new Date(h.endDate) < new Date();
+                                const badgeLabel = h.exhausted ? 'Épuisé' : isExpired ? 'Expiré' : h.isActive ? 'Actif' : 'Terminé';
+                                const badgeColor = h.exhausted || isExpired ? '#ef4444' : h.isActive ? '#10b981' : '#64748b';
+                                const badgeBg = h.exhausted || isExpired ? 'rgba(239, 68, 68, 0.12)' : h.isActive ? 'rgba(16, 185, 129, 0.12)' : 'rgba(100, 116, 139, 0.12)';
+                                return (
+                                  <div
+                                    key={h.id}
+                                    style={{
+                                      padding: '0.65rem 0.85rem',
+                                      borderRadius: '12px',
+                                      border: '1px solid var(--border-color)',
+                                      background: 'var(--bg-body)',
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      gap: '0.75rem'
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                                        <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>{h.planName}</strong>
+                                        <span style={{ fontSize: '0.66rem', fontWeight: 800, padding: '0.1rem 0.45rem', borderRadius: '8px', color: badgeColor, background: badgeBg }}>
+                                          {badgeLabel}
+                                        </span>
+                                      </div>
+                                      <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                                        {h.startDate ? `Du ${new Date(h.startDate).toLocaleDateString('fr-FR')}` : ''}
+                                        {h.endDate ? ` • ${h.isActive ? 'Expire le' : 'Dernier usage'} ${new Date(h.endDate).toLocaleDateString('fr-FR')}` : ''}
+                                      </span>
+                                    </div>
+                                    <div style={{ textAlign: 'right', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                                      {h.usedClothes} / {h.totalClothes} vêt.
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {/* Historique individuel des commandes du client */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginTop: '0.2rem' }}>
                       <h4 style={{ fontSize: '0.92rem', fontWeight: 600, fontFamily: 'var(--font-title)', margin: 0, color: 'var(--text-primary)' }}>

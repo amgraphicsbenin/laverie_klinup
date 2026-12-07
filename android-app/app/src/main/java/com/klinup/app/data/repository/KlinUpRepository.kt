@@ -1668,16 +1668,28 @@ object KlinUpRepository {
             // Déduire le nombre de vêtements de l'abonnement actif si paiement par abonnement
             if (isSubOrder && activeSub != null && coveredClothesCount > 0) {
                 val newRemaining = (activeSub.remainingClothes - coveredClothesCount).coerceAtLeast(0)
-                val updatedSub = activeSub.copy(
-                    remainingClothes = newRemaining,
-                    clothesWashed = (activeSub.clothesWashed ?: 0) + coveredClothesCount,
-                    statut = if (newRemaining <= 0) "epuise" else (activeSub.statut ?: "actif")
-                )
-                _customers.value = _customers.value.map { c ->
-                    if (c.id == resolvedCustomer.id) c.copy(activeSubscription = updatedSub) else c
+                val isNowExhausted = newRemaining <= 0
+                val nextSubState: ActiveSubscription? = if (isNowExhausted) {
+                    null
+                } else {
+                    activeSub.copy(
+                        remainingClothes = newRemaining,
+                        clothesWashed = (activeSub.clothesWashed ?: 0) + coveredClothesCount,
+                        statut = activeSub.statut ?: "actif"
+                    )
                 }
-                client.from("customers").update(CustomerSubscriptionPatch(activeSubscription = updatedSub)) {
+                _customers.value = _customers.value.map { c ->
+                    if (c.id == resolvedCustomer.id) c.copy(activeSubscription = nextSubState) else c
+                }
+                client.from("customers").update(CustomerSubscriptionPatch(activeSubscription = nextSubState)) {
                     filter { eq("id", resolvedCustomer.id) }
+                }
+                if (isNowExhausted) {
+                    logSecurityEvent(
+                        user,
+                        "ABONNEMENT_EPUISE",
+                        "Abonnement ${activeSub.name} de ${resolvedCustomer.fullName} épuisé (0/${activeSub.totalClothes} vêt. restants) — retiré du profil."
+                    )
                 }
             }
 

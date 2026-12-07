@@ -1723,6 +1723,7 @@ export const dbEngine = {
       isImmediateSub;
 
     let calculatedTotal = 0;
+    let clearSubOnExhaustion = false;
     let subDetails: any = {
       ...(orderData.subscription_details || {}),
       remise_pourcentage: discountPercent,
@@ -1750,8 +1751,14 @@ export const dbEngine = {
 
       sub.remaining_clothes = Math.max(0, prevRemaining - clothesCoveredBySub);
       sub.clothes_washed = (Number(sub.clothes_washed || 0) + clothesCoveredBySub);
-      if (sub.remaining_clothes <= 0) {
-        sub.statut = 'epuise';
+      const isNowExhausted = sub.remaining_clothes <= 0;
+      if (isNowExhausted && customer) {
+        clearSubOnExhaustion = true;
+        delete (customer as any).active_subscription;
+        dbEngine.logAction(
+          'ABONNEMENT_EPUISE',
+          `Abonnement ${sub.name} de ${customer.prenom || ''} ${customer.nom || ''} épuisé (0/${sub.total_clothes} vêt. restants) — retiré du profil.`
+        );
       }
 
       // Seuls les frais de livraison / récupération (et l'excès éventuel) sont dus en numéraire
@@ -1899,7 +1906,9 @@ export const dbEngine = {
         solde_dette: customer.solde_dette,
         points_fidelite: customer.points_fidelite
       };
-      if ((customer as any).active_subscription) {
+      if (clearSubOnExhaustion) {
+        customerUpdatePayload.active_subscription = null;
+      } else if ((customer as any).active_subscription) {
         customerUpdatePayload.active_subscription = (customer as any).active_subscription;
       }
 
