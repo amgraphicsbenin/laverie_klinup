@@ -36,9 +36,18 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        val resolvedSupabaseUrl = when (appEnv) {
+            "production", "prod" -> "https://ucnqwqkjnlsrbdbmukvz.supabase.co"
+            else -> "https://ryjwrjzggfwglfmyovhk.supabase.co"
+        }
+        val resolvedSupabaseKey = when (appEnv) {
+            "production", "prod" -> "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVjbnF3cWtqbmxzcmJkYm11a3Z6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyNzA1NzEsImV4cCI6MjA5Njg0NjU3MX0.8RdoITBg_AXDqN2DxuZlarrF_sx-ya1DCSyS-FLy0mo"
+            else -> "sb_publishable_ZVFeOSNGPhFp1ZOGcV0aWQ_f7466uj9"
+        }
+
         buildConfigField("String", "APP_ENV", "\"$appEnv\"")
-        buildConfigField("String", "SUPABASE_URL", "\"https://ryjwrjzggfwglfmyovhk.supabase.co\"")
-        buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_ZVFeOSNGPhFp1ZOGcV0aWQ_f7466uj9\"")
+        buildConfigField("String", "SUPABASE_URL", "\"$resolvedSupabaseUrl\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"$resolvedSupabaseKey\"")
     }
 
     signingConfigs {
