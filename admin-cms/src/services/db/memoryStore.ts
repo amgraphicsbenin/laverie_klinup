@@ -22,6 +22,7 @@ export const memoryDb: MemoryStore = {
   roles: [],
   rewards: [],
   reward_point_adjustments: [],
+  customer_deletion_requests: [],
   expenses: [],
   delivery_zones: [],
   pickup_zones: [],

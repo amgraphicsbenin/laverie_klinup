@@ -1957,29 +1957,34 @@ function App() {
                 <span className="sidebar-nav-label">Dépenses</span>
               </li>
 
-              <li className={`sidebar-nav-item${adminMenu === 'validations' ? ' active' : ''}`}
-                onClick={() => selectMenu('validations')}
-                data-tooltip="Validations Reward">
-                <div className="sidebar-nav-icon"><MIcon name="verified_user" size={19} /></div>
-                <span className="sidebar-nav-label">Validations</span>
-                {(() => {
-                  const adjs = db.getRewardPointAdjustments ? db.getRewardPointAdjustments() : [];
-                  const pending = adjs.filter(a => a.status === 'pending' && (isSuperAdmin || !currentUser?.store_id || currentUser.store_id === 'all' || a.store_id === currentUser.store_id)).length;
-                  return pending > 0 ? (
-                    <span style={{
-                      marginLeft: 'auto',
-                      background: '#f59e0b',
-                      color: '#fff',
-                      fontSize: '0.68rem',
-                      fontWeight: 800,
-                      padding: '0.1rem 0.45rem',
-                      borderRadius: '999px'
-                    }}>
-                      {pending}
-                    </span>
-                  ) : null;
-                })()}
-              </li>
+              {(isSuperAdmin || currentUser?.permissions?.can_validate_actions === true || (currentUser?.permissions?.can_validate_actions !== false && ['manager', 'gestionnaire', 'gestionnaire_laverie'].includes(String(currentUser?.role || '').toLowerCase()))) && (
+                <li className={`sidebar-nav-item${adminMenu === 'validations' ? ' active' : ''}`}
+                  onClick={() => selectMenu('validations')}
+                  data-tooltip="Validations & Suppressions">
+                  <div className="sidebar-nav-icon"><MIcon name="verified_user" size={19} /></div>
+                  <span className="sidebar-nav-label">Validations</span>
+                  {(() => {
+                    const adjs = db.getRewardPointAdjustments ? db.getRewardPointAdjustments() : [];
+                    const dels = db.getCustomerDeletionRequests ? db.getCustomerDeletionRequests() : [];
+                    const inScope = (item) => isSuperAdmin || !currentUser?.store_id || currentUser.store_id === 'all' || item.store_id === currentUser.store_id;
+                    const pending = adjs.filter(a => a.status === 'pending' && inScope(a)).length +
+                      dels.filter(d => d.status === 'pending' && inScope(d)).length;
+                    return pending > 0 ? (
+                      <span style={{
+                        marginLeft: 'auto',
+                        background: '#f59e0b',
+                        color: '#fff',
+                        fontSize: '0.68rem',
+                        fontWeight: 800,
+                        padding: '0.1rem 0.45rem',
+                        borderRadius: '999px'
+                      }}>
+                        {pending}
+                      </span>
+                    ) : null;
+                  })()}
+                </li>
+              )}
 
               {isSuperAdmin && (
                 <>
@@ -2172,7 +2177,7 @@ function App() {
               {hasAdminAccess && adminMenu === 'crm_management' && "Clients CRM"}
               {hasAdminAccess && adminMenu === 'catalog' && "Catalogue Tarifs"}
               {hasAdminAccess && adminMenu === 'expenses' && "Dépenses de la Laverie"}
-              {hasAdminAccess && adminMenu === 'validations' && "Validations Points Reward"}
+              {hasAdminAccess && adminMenu === 'validations' && "Validations & Suppressions"}
               {hasAdminAccess && adminMenu === 'laundry_points' && "Points de Laverie"}
               {hasAdminAccess && (adminMenu === 'staff_management' || adminMenu === 'staff_users') && "Gestion Utilisateurs"}
               {hasAdminAccess && adminMenu === 'staff_roles' && "Configuration des Rôles"}

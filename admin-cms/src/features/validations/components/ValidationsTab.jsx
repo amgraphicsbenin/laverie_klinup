@@ -15,16 +15,22 @@ const ALLOWED_ROLES = ['super_admin', 'manager', 'gestionnaire', 'gestionnaire_l
 
 export default function ValidationsTab({ currentUser, stores = [] }) {
   const [filterStatus, setFilterStatus] = useState('pending');
+  const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'deletions' | 'rewards'
   const [busyId, setBusyId] = useState(null);
   const [rejectModalItem, setRejectModalItem] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [feedback, setFeedback] = useState(null);
 
   const userRole = String(currentUser?.role || '').toLowerCase();
-  const canValidate = ALLOWED_ROLES.includes(userRole);
   const isSuperAdmin = userRole === 'super_admin';
+  const canValidate =
+    isSuperAdmin ||
+    (currentUser?.permissions?.can_validate_actions !== undefined
+      ? Boolean(currentUser.permissions.can_validate_actions)
+      : ALLOWED_ROLES.includes(userRole));
 
   const adjustments = db.getRewardPointAdjustments ? db.getRewardPointAdjustments() : [];
+  const deletionRequests = db.getCustomerDeletionRequests ? db.getCustomerDeletionRequests() : [];
 
   const storeMap = useMemo(() => {
     const map = {};
@@ -34,33 +40,62 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
     return map;
   }, [stores]);
 
-  const scopedAdjustments = useMemo(() => {
-    return adjustments.filter((adj) => {
+  const scopedItems = useMemo(() => {
+    const rewardItems = adjustments.map((a) => ({ ...a, _itemType: 'reward' }));
+    const deletionItems = deletionRequests.map((d) => ({ ...d, _itemType: 'deletion' }));
+    const combined = [...deletionItems, ...rewardItems].sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
+    return combined.filter((item) => {
       if (isSuperAdmin || !currentUser?.store_id || currentUser.store_id === 'all') return true;
-      return adj.store_id === currentUser.store_id;
+      return !item.store_id || item.store_id === currentUser.store_id;
     });
-  }, [adjustments, isSuperAdmin, currentUser]);
+  }, [adjustments, deletionRequests, isSuperAdmin, currentUser]);
+
+  const categoryScopedItems = useMemo(() => {
+    if (categoryFilter === 'deletions') return scopedItems.filter((i) => i._itemType === 'deletion');
+    if (categoryFilter === 'rewards') return scopedItems.filter((i) => i._itemType === 'reward');
+    return scopedItems;
+  }, [scopedItems, categoryFilter]);
 
   const visibleList = useMemo(() => {
-    if (filterStatus === 'all') return scopedAdjustments;
-    return scopedAdjustments.filter((a) => a.status === filterStatus);
-  }, [scopedAdjustments, filterStatus]);
+    if (filterStatus === 'all') return categoryScopedItems;
+    return categoryScopedItems.filter((a) => a.status === filterStatus);
+  }, [categoryScopedItems, filterStatus]);
 
   const pendingCount = useMemo(
-    () => scopedAdjustments.filter((a) => a.status === 'pending').length,
-    [scopedAdjustments]
+    () => categoryScopedItems.filter((a) => a.status === 'pending').length,
+    [categoryScopedItems]
   );
 
-  const handleApprove = async (adj) => {
+  const pendingDeletionsCount = useMemo(
+    () => scopedItems.filter((i) => i._itemType === 'deletion' && i.status === 'pending').length,
+    [scopedItems]
+  );
+
+  const pendingRewardsCount = useMemo(
+    () => scopedItems.filter((i) => i._itemType === 'reward' && i.status === 'pending').length,
+    [scopedItems]
+  );
+
+  const handleApprove = async (item) => {
     if (!canValidate || busyId) return;
-    setBusyId(adj.id);
+    setBusyId(item.id);
     setFeedback(null);
     try {
-      await db.validateRewardPointAdjustment(adj.id, 'approve');
-      setFeedback({
-        type: 'success',
-        text: `Ajustement de ${adj.points_delta > 0 ? `+${adj.points_delta}` : adj.points_delta} pts validé pour ${adj.customer_name || 'le client'}. Notification envoyée au point de laverie.`
-      });
+      if (item._itemType === 'deletion') {
+        await db.validateCustomerDeletion(item.id, 'approve');
+        setFeedback({
+          type: 'success',
+          text: `Suppression du client ${item.customer_name || item.customer_id} validée et exécutée.`
+        });
+      } else {
+        await db.validateRewardPointAdjustment(item.id, 'approve');
+        setFeedback({
+          type: 'success',
+          text: `Ajustement de ${item.points_delta > 0 ? `+${item.points_delta}` : item.points_delta} pts validé pour ${item.customer_name || 'le client'}. Notification envoyée au point de laverie.`
+        });
+      }
     } catch (err) {
       setFeedback({ type: 'error', text: err.message || 'Erreur lors de la validation.' });
     } finally {
@@ -73,7 +108,11 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
     setBusyId(rejectModalItem.id);
     setFeedback(null);
     try {
-      await db.validateRewardPointAdjustment(rejectModalItem.id, 'reject', rejectReason);
+      if (rejectModalItem._itemType === 'deletion') {
+        await db.validateCustomerDeletion(rejectModalItem.id, 'reject', rejectReason);
+      } else {
+        await db.validateRewardPointAdjustment(rejectModalItem.id, 'reject', rejectReason);
+      }
       setFeedback({
         type: 'success',
         text: `Demande refusée pour ${rejectModalItem.customer_name || 'le client'}.`
@@ -135,16 +174,46 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
           </div>
           <div>
             <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-              Tâches de Validation — Points Reward
+              Validations &amp; Suppressions
             </h3>
             <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-              Validation réservée au Super Administrateur et au Gestionnaire de laverie ({pendingCount} en attente)
+              Approbation des suppressions de comptes clients et ajustements Reward ({pendingCount} en attente)
             </p>
           </div>
         </div>
 
-        {/* Filter Pills */}
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        {/* Category & Status Filter Pills */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'flex-end' }}>
+          <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+            {[
+              { id: 'all', label: 'Toutes catégories' },
+              { id: 'deletions', label: `Suppressions clients (${pendingDeletionsCount})` },
+              { id: 'rewards', label: `Points Reward (${pendingRewardsCount})` }
+            ].map((cat) => {
+              const active = categoryFilter === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat.id)}
+                  style={{
+                    padding: '0.38rem 0.85rem',
+                    borderRadius: '999px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: active ? '1px solid #0f172a' : '1px solid var(--border-color)',
+                    background: active ? '#0f172a' : 'var(--bg-app)',
+                    color: active ? '#fff' : 'var(--text-secondary)'
+                  }}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           {[
             { id: 'pending', label: `En attente (${pendingCount})` },
             { id: 'approved', label: 'Validés' },
@@ -172,6 +241,7 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
               </button>
             );
           })}
+          </div>
         </div>
       </div>
 
@@ -226,15 +296,16 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
             Aucune tâche de validation dans cette catégorie
           </div>
           <div style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
-            Les demandes d&apos;ajustement de points fidélité apparaîtront ici en temps réel.
+            Les demandes de suppression de compte client et d&apos;ajustement de points apparaîtront ici en temps réel.
           </div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           {visibleList.map((adj) => {
+            const isDeletion = adj._itemType === 'deletion';
             const isPending = adj.status === 'pending';
             const isApproved = adj.status === 'approved';
-            const sign = adj.points_delta > 0 ? `+${adj.points_delta}` : `${adj.points_delta}`;
+            const sign = !isDeletion ? (adj.points_delta > 0 ? `+${adj.points_delta}` : `${adj.points_delta}`) : '';
             const statusStyle = isPending
               ? { bg: 'rgba(245, 158, 11, 0.12)', color: '#d97706', label: 'En attente' }
               : isApproved
@@ -243,10 +314,14 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
 
             return (
               <div
-                key={adj.id}
+                key={`${adj._itemType}_${adj.id}`}
                 style={{
                   background: 'var(--bg-card)',
-                  border: isPending ? '1.5px solid rgba(245, 158, 11, 0.45)' : '1px solid var(--border-color)',
+                  border: isPending
+                    ? isDeletion
+                      ? '1.5px solid rgba(239, 68, 68, 0.45)'
+                      : '1.5px solid rgba(245, 158, 11, 0.45)'
+                    : '1px solid var(--border-color)',
                   borderRadius: '16px',
                   padding: '1.1rem 1.25rem',
                   display: 'flex',
@@ -258,21 +333,41 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
               >
                 <div style={{ flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                    <span
-                      style={{
-                        padding: '0.25rem 0.65rem',
-                        borderRadius: '999px',
-                        fontSize: '0.74rem',
-                        fontWeight: 800,
-                        background: adj.points_delta >= 0 ? 'rgba(37, 99, 235, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                        color: adj.points_delta >= 0 ? '#2563eb' : '#dc2626'
-                      }}
-                    >
-                      {sign} pts
-                    </span>
+                    {isDeletion ? (
+                      <span
+                        style={{
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '999px',
+                          fontSize: '0.74rem',
+                          fontWeight: 800,
+                          background: 'rgba(239, 68, 68, 0.12)',
+                          color: '#dc2626'
+                        }}
+                      >
+                        Suppression client
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '999px',
+                          fontSize: '0.74rem',
+                          fontWeight: 800,
+                          background: adj.points_delta >= 0 ? 'rgba(37, 99, 235, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                          color: adj.points_delta >= 0 ? '#2563eb' : '#dc2626'
+                        }}
+                      >
+                        {sign} pts
+                      </span>
+                    )}
                     <strong style={{ fontSize: '0.96rem', color: 'var(--text-primary)' }}>
                       {adj.customer_name || adj.customer_id}
                     </strong>
+                    {isDeletion && adj.customer_phone && (
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                        ({adj.customer_phone})
+                      </span>
+                    )}
                     <span
                       style={{
                         padding: '0.2rem 0.6rem',
@@ -289,6 +384,11 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
                       {isPending ? <Clock size={12} /> : isApproved ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
                       {statusStyle.label}
                     </span>
+                    {isDeletion && adj.source && (
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                        • Source : {adj.source === 'mobile' ? 'Application mobile' : 'Admin CMS'}
+                      </span>
+                    )}
                   </div>
 
                   <div
@@ -352,7 +452,7 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
                         padding: '0.55rem 1.05rem',
                         borderRadius: '11px',
                         border: 'none',
-                        background: '#059669',
+                        background: isDeletion ? '#dc2626' : '#059669',
                         color: '#ffffff',
                         fontWeight: 700,
                         fontSize: '0.8rem',
@@ -362,7 +462,7 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
                         gap: '0.35rem'
                       }}
                     >
-                      <CheckCircle2 size={15} /> {busyId === adj.id ? 'Validation...' : 'Valider'}
+                      <CheckCircle2 size={15} /> {busyId === adj.id ? 'Validation...' : isDeletion ? 'Valider la suppression' : 'Valider'}
                     </button>
                   </div>
                 )}
@@ -399,7 +499,9 @@ export default function ValidationsTab({ currentUser, stores = [] }) {
             }}
           >
             <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-              Refuser l&apos;ajustement ({rejectModalItem.points_delta > 0 ? `+${rejectModalItem.points_delta}` : rejectModalItem.points_delta} pts)
+              {rejectModalItem._itemType === 'deletion'
+                ? 'Refuser la suppression de compte'
+                : `Refuser l'ajustement (${rejectModalItem.points_delta > 0 ? `+${rejectModalItem.points_delta}` : rejectModalItem.points_delta} pts)`}
             </h4>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
               Client : <strong>{rejectModalItem.customer_name}</strong>

@@ -245,7 +245,12 @@ fun CustomerDetailScreen(
                     Surface(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showDeleteDialog = true
+                            val activeOrdersCount = allOrders.count { it.customerId == customer.id && !it.isCompletedOrCancelled }
+                            if (activeOrdersCount > 0) {
+                                feedbackMessage = "Impossible de supprimer ce client : il possède $activeOrdersCount commande(s) active(s) en cours."
+                            } else {
+                                showDeleteDialog = true
+                            }
                         },
                         enabled = !isBusy,
                         modifier = Modifier
@@ -1333,7 +1338,7 @@ fun CustomerDetailScreen(
             title = { Text("Supprimer le client ?", color = InkPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Voulez-vous vraiment supprimer ${customer.fullName} ? Cette action est irréversible.", color = InkSecondary)
+                    Text("Une demande de suppression pour ${customer.fullName} sera envoyée dans l'onglet Validations de l'admin pour approbation.", color = InkSecondary)
                     Text(
                         text = "Motif de la suppression *",
                         fontSize = 12.sp,
@@ -1387,7 +1392,7 @@ fun CustomerDetailScreen(
                             val res = KlinUpRepository.deleteCustomer(customer.id, reason = trimmed)
                             isBusy = false
                             if (res.isSuccess) {
-                                onBack()
+                                feedbackMessage = "Demande de suppression envoyée pour validation dans l'admin."
                             } else {
                                 feedbackMessage = res.exceptionOrNull()?.message ?: "Impossible de supprimer le client"
                             }

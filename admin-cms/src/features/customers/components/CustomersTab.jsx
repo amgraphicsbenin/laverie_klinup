@@ -184,13 +184,15 @@ export default function CustomersTab({
     setDeleteReasonError('');
     setDeleteFeedback(null);
     try {
-      const success = await db.deleteCustomer(customerToDelete.id, trimmedReason);
-      if (success) {
-        if (selectedCrmCustomer?.id === customerToDelete.id) {
-          setSelectedCrmCustomer(null);
-        }
+      const res = await db.deleteCustomer(customerToDelete.id, trimmedReason);
+      if (res) {
         setShowDeleteCustomerModal(false);
         setCustomerToDelete(null);
+        if (res.pendingValidation) {
+          alert("Demande de suppression créée et envoyée dans l'onglet Validations pour approbation.");
+        } else if (selectedCrmCustomer?.id === customerToDelete.id) {
+          setSelectedCrmCustomer(null);
+        }
       } else {
         setDeleteFeedback({ type: 'error', text: "Erreur lors de la suppression du client." });
       }

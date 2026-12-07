@@ -265,6 +265,26 @@ export interface RewardPointAdjustment {
   validated_at?: string;
 }
 
+export interface CustomerDeletionRequest {
+  id: string;
+  customer_id: string;
+  customer_name?: string;
+  customer_phone?: string;
+  store_id?: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  requested_by_id?: string;
+  requested_by_name?: string;
+  requested_by_role?: string;
+  source?: 'admin' | 'mobile';
+  validated_by_id?: string;
+  validated_by_name?: string;
+  validated_by_role?: string;
+  rejection_reason?: string;
+  created_at?: string;
+  validated_at?: string;
+}
+
 export interface Expense {
   id: string;
   store_id: string;
@@ -295,6 +315,7 @@ export interface MemoryStore {
   catalog: CatalogItem[];
   rewards?: RewardItem[];
   reward_point_adjustments?: RewardPointAdjustment[];
+  customer_deletion_requests?: CustomerDeletionRequest[];
   expenses?: Expense[];
   delivery_zones?: DeliveryZone[];
   pickup_zones?: PickupZone[];

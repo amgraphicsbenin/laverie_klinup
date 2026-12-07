@@ -2051,12 +2051,45 @@ object KlinUpRepository {
         if (cleanReason.isBlank()) {
             throw IllegalArgumentException("Un motif de suppression est obligatoire.")
         }
-        val targetName = _customers.value.firstOrNull { it.id == customerId }?.fullName ?: customerId
-        client.from("customers").delete {
-            filter { eq("id", customerId) }
+        val activeOrdersCount = _orders.value.count { it.customerId == customerId && !it.isCompletedOrCancelled }
+        if (activeOrdersCount > 0) {
+            throw IllegalStateException("Impossible de supprimer ce client : il possède $activeOrdersCount commande(s) active(s) en cours.")
         }
-        _customers.value = _customers.value.filterNot { it.id == customerId }
-        logSecurityEvent(user, "SUPPRESSION_CLIENT", "Client $targetName ($customerId) supprimé — Motif : $cleanReason")
+        val customer = _customers.value.firstOrNull { it.id == customerId }
+        val targetName = customer?.fullName ?: customerId
+        val targetPhone = customer?.telephone.orEmpty()
+        val targetStoreId = customer?.storeId?.takeIf { it.isNotBlank() && it != "all" }
+            ?: user.storeId?.takeIf { it.isNotBlank() && it != "all" }
+            ?: "store_central"
+
+        val reqId = "cdel_${System.currentTimeMillis()}_${(100..999).random()}"
+        val nowIso = Instant.now().toString()
+        val payload = kotlinx.serialization.json.buildJsonObject {
+            put("id", kotlinx.serialization.json.JsonPrimitive(reqId))
+            put("customer_id", kotlinx.serialization.json.JsonPrimitive(customerId))
+            put("customer_name", kotlinx.serialization.json.JsonPrimitive(targetName))
+            put("customer_phone", kotlinx.serialization.json.JsonPrimitive(targetPhone))
+            put("store_id", kotlinx.serialization.json.JsonPrimitive(targetStoreId))
+            put("reason", kotlinx.serialization.json.JsonPrimitive(cleanReason))
+            put("status", kotlinx.serialization.json.JsonPrimitive("pending"))
+            put("requested_by_id", kotlinx.serialization.json.JsonPrimitive(user.id))
+            put("requested_by_name", kotlinx.serialization.json.JsonPrimitive(user.fullName))
+            put("requested_by_role", kotlinx.serialization.json.JsonPrimitive(user.role))
+            put("source", kotlinx.serialization.json.JsonPrimitive("mobile"))
+            put("created_at", kotlinx.serialization.json.JsonPrimitive(nowIso))
+        }.toString()
+
+        client.from("activity_logs").insert(
+            ActivityLogRecord(
+                id = reqId,
+                userId = user.id,
+                userName = user.fullName,
+                action = "CUST_DEL_REQ",
+                details = payload,
+                timestamp = nowIso
+            )
+        )
+        logSecurityEvent(user, "DEMANDE_SUPPRESSION_CLIENT", "Demande de suppression pour $targetName ($customerId) en attente de validation — Motif : $cleanReason")
     }
 
     private fun isMissingRewardAdjustmentsTable(error: Throwable): Boolean {

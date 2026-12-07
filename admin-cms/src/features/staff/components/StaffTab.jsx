@@ -90,6 +90,15 @@ const PERMISSIONS_CONFIG = [
     color: '#0284c7'
   },
   {
+    key: 'can_validate_actions',
+    category: 'admin',
+    categoryLabel: 'Habilitations Admin CMS',
+    title: 'Validations & Suppressions',
+    description: 'Accéder à l\'onglet Validations et approuver/refuser les suppressions de comptes clients et ajustements de points',
+    icon: ShieldCheck,
+    color: '#f59e0b'
+  },
+  {
     key: 'can_edit_catalog',
     category: 'admin',
     categoryLabel: 'Habilitations Admin CMS',

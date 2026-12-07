@@ -1192,16 +1192,148 @@ export const dbEngine = {
     return customer;
   },
 
-  deleteCustomer: async (customerId: string, reason?: string): Promise<boolean> => {
+  deleteCustomer: async (customerId: string, reason?: string): Promise<any> => {
+    const cleanReason = (reason || '').trim();
+    if (!cleanReason || cleanReason.length < 3) {
+      throw new Error("Un motif d'au moins 3 caractères est obligatoire pour la suppression.");
+    }
     const idx = memoryDb.customers.findIndex(c => c.id === customerId);
     if (idx === -1) return false;
     const customer = memoryDb.customers[idx];
-    await performMutation('delete', 'customers', customerId);
-    memoryDb.customers.splice(idx, 1);
-    const reasonText = reason ? ` (Motif : ${reason})` : '';
-    dbEngine.logAction('SUPPRESSION_CLIENT', `Client supprimé : ${customer.prenom} ${customer.nom}${reasonText}`);
+
+    const activeOrders = (memoryDb.orders || []).filter(
+      (o: any) => o.customer_id === customerId && !o.deleted_at && !['livre', 'restitue', 'annule'].includes(o.statut)
+    );
+    if (activeOrders.length > 0) {
+      throw new Error(`Impossible de supprimer ce client : il possède ${activeOrders.length} commande(s) active(s) en cours.`);
+    }
+
+    const existingPending = (memoryDb.customer_deletion_requests || []).find(
+      (r: any) => r.customer_id === customerId && r.status === 'pending'
+    );
+    if (existingPending) {
+      throw new Error("Une demande de suppression est déjà en attente de validation pour ce client.");
+    }
+
+    const user = memoryDb.current_user;
+    const reqId = `cdel_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const nowIso = new Date().toISOString();
+    const reqObj = {
+      id: reqId,
+      customer_id: customer.id,
+      customer_name: `${customer.prenom || ''} ${customer.nom || ''}`.trim() || customer.telephone || customer.id,
+      customer_phone: customer.telephone || '',
+      store_id: customer.store_id || 'store_central',
+      reason: cleanReason,
+      status: 'pending' as const,
+      requested_by_id: user?.id || 'admin',
+      requested_by_name: user ? `${user.prenom || ''} ${user.nom || ''}`.trim() : 'Administrateur',
+      requested_by_role: user?.role || 'super_admin',
+      source: 'admin' as const,
+      created_at: nowIso
+    };
+
+    await performMutation('insert', 'activity_logs', reqId, {
+      id: reqId,
+      user_id: user?.id || 'admin',
+      user_name: reqObj.requested_by_name,
+      action: 'CUST_DEL_REQ',
+      details: JSON.stringify(reqObj),
+      timestamp: nowIso
+    });
+
+    if (!memoryDb.customer_deletion_requests) memoryDb.customer_deletion_requests = [];
+    memoryDb.customer_deletion_requests.unshift(reqObj);
+    dbEngine.logAction('DEMANDE_SUPPRESSION_CLIENT', `Demande de suppression pour ${reqObj.customer_name} en attente de validation — Motif : ${cleanReason}`);
     notifyListeners();
-    return true;
+    return { pendingValidation: true, request: reqObj };
+  },
+
+  getCustomerDeletionRequests: () => {
+    return [...(memoryDb.customer_deletion_requests || [])].sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
+  },
+
+  validateCustomerDeletion: async (
+    requestId: string,
+    action: 'approve' | 'reject',
+    rejectionReason?: string
+  ) => {
+    const user = memoryDb.current_user;
+    const role = String(user?.role || '').toLowerCase();
+    const allowedRoles = ['super_admin', 'manager', 'gestionnaire', 'gestionnaire_laverie'];
+    const hasExplicitPerm = (user as any)?.permissions?.can_validate_actions === true;
+    const explicitDenied = (user as any)?.permissions?.can_validate_actions === false;
+    if (!user || explicitDenied || (!hasExplicitPerm && !allowedRoles.includes(role))) {
+      throw new Error("Action refusée : vous n'avez pas l'habilitation « Validations & Suppressions ».");
+    }
+
+    const list = memoryDb.customer_deletion_requests || [];
+    const idx = list.findIndex(r => r.id === requestId);
+    if (idx === -1) throw new Error("Demande de suppression introuvable.");
+    const req = list[idx];
+    if (req.status !== 'pending') {
+      throw new Error("Cette demande de suppression a déjà été traitée.");
+    }
+
+    if (role !== 'super_admin' && user.store_id && user.store_id !== 'all' && req.store_id && user.store_id !== req.store_id) {
+      throw new Error("Action refusée : vous ne pouvez valider que les demandes de votre point de laverie.");
+    }
+
+    if (action === 'approve') {
+      const activeOrders = (memoryDb.orders || []).filter(
+        (o: any) => o.customer_id === req.customer_id && !o.deleted_at && !['livre', 'restitue', 'annule'].includes(o.statut)
+      );
+      if (activeOrders.length > 0) {
+        throw new Error(`Validation impossible : le client possède désormais ${activeOrders.length} commande(s) active(s).`);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const validatorName = `${user.prenom || ''} ${user.nom || ''}`.trim() || user.email || 'Admin';
+    const nextStatus = action === 'approve' ? 'approved' : 'rejected';
+    const patch = {
+      status: nextStatus as 'approved' | 'rejected',
+      validated_by_id: user.id,
+      validated_by_name: validatorName,
+      validated_by_role: user.role,
+      validated_at: nowIso,
+      ...(action === 'reject' && rejectionReason ? { rejection_reason: rejectionReason.trim() } : {})
+    };
+
+    const decId = `dec_${requestId}_${Date.now()}`;
+    await performMutation('insert', 'activity_logs', decId, {
+      id: decId,
+      user_id: user.id,
+      user_name: validatorName,
+      action: 'CUST_DEL_DECISION',
+      details: JSON.stringify({ id: requestId, ...patch }),
+      timestamp: nowIso
+    });
+
+    const updatedReq = { ...req, ...patch };
+    list[idx] = updatedReq;
+
+    if (action === 'approve') {
+      const custIdx = memoryDb.customers.findIndex(c => c.id === req.customer_id);
+      if (custIdx !== -1) {
+        await performMutation('delete', 'customers', req.customer_id);
+        memoryDb.customers.splice(custIdx, 1);
+      }
+      dbEngine.logAction(
+        'SUPPRESSION_CLIENT',
+        `Suppression validée par ${validatorName} : ${req.customer_name || req.customer_id} — Motif : ${req.reason}`
+      );
+    } else {
+      dbEngine.logAction(
+        'REJET_SUPPRESSION_CLIENT',
+        `Suppression refusée par ${validatorName} pour ${req.customer_name || req.customer_id}${rejectionReason ? ` — Raison : ${rejectionReason}` : ''}`
+      );
+    }
+
+    notifyListeners();
+    return updatedReq;
   },
 
   adjustCustomerPoints: async (customerId: string, pointsDelta: number, reason?: string): Promise<Customer | undefined> => {

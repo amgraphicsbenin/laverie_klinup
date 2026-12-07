@@ -337,16 +337,41 @@ export async function loadAuthenticatedBusinessData(): Promise<void> {
       } catch (_) { }
 
       let logAdjs: any[] = [];
+      let logDelReqs: any[] = [];
       try {
         const { data: adjLogs, error: logAdjErr } = await supabase
           .from('activity_logs')
           .select('*')
-          .in('action', ['REWARD_ADJ_REQ', 'REWARD_ADJ_DECISION'])
+          .in('action', ['REWARD_ADJ_REQ', 'REWARD_ADJ_DECISION', 'CUST_DEL_REQ', 'CUST_DEL_DECISION'])
           .order('timestamp', { ascending: true });
         if (!logAdjErr && adjLogs) {
-          logAdjs = adjLogs;
+          logAdjs = adjLogs.filter((l: any) => l.action === 'REWARD_ADJ_REQ' || l.action === 'REWARD_ADJ_DECISION');
+          logDelReqs = adjLogs.filter((l: any) => l.action === 'CUST_DEL_REQ' || l.action === 'CUST_DEL_DECISION');
         }
       } catch (_) { }
+
+      const delMap = new Map<string, any>();
+      logDelReqs.forEach((l: any) => {
+        if (l.action === 'CUST_DEL_REQ' && l.details) {
+          try {
+            const parsed = JSON.parse(l.details);
+            if (parsed?.id) delMap.set(parsed.id, parsed);
+          } catch (_) { }
+        }
+      });
+      logDelReqs.forEach((l: any) => {
+        if (l.action === 'CUST_DEL_DECISION' && l.details) {
+          try {
+            const dec = JSON.parse(l.details);
+            if (dec?.id && delMap.has(dec.id)) {
+              delMap.set(dec.id, { ...delMap.get(dec.id), ...dec });
+            }
+          } catch (_) { }
+        }
+      });
+      memoryDb.customer_deletion_requests = Array.from(delMap.values()).sort(
+        (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      );
 
       const mergedMap = new Map<string, any>();
       logAdjs.forEach((l: any) => {
@@ -780,6 +805,23 @@ export function setupRealtime(): void {
                 const idx = memoryDb.reward_point_adjustments.findIndex(a => a.id === dec?.id);
                 if (idx !== -1) {
                   memoryDb.reward_point_adjustments[idx] = { ...memoryDb.reward_point_adjustments[idx], ...dec };
+                }
+              } catch (_) { }
+            } else if (newRow.action === 'CUST_DEL_REQ' && newRow.details) {
+              if (!memoryDb.customer_deletion_requests) memoryDb.customer_deletion_requests = [];
+              try {
+                const parsed = JSON.parse(newRow.details);
+                if (parsed?.id && !memoryDb.customer_deletion_requests.some(d => d.id === parsed.id)) {
+                  memoryDb.customer_deletion_requests.unshift(parsed);
+                }
+              } catch (_) { }
+            } else if (newRow.action === 'CUST_DEL_DECISION' && newRow.details) {
+              if (!memoryDb.customer_deletion_requests) memoryDb.customer_deletion_requests = [];
+              try {
+                const dec = JSON.parse(newRow.details);
+                const idx = memoryDb.customer_deletion_requests.findIndex(d => d.id === dec?.id);
+                if (idx !== -1) {
+                  memoryDb.customer_deletion_requests[idx] = { ...memoryDb.customer_deletion_requests[idx], ...dec };
                 }
               } catch (_) { }
             }
