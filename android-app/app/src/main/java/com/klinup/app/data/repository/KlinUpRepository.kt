@@ -24,6 +24,7 @@ import com.klinup.app.data.location.DeliveryTrackingService
 import com.klinup.app.data.models.ActiveSubscription
 import com.klinup.app.data.models.CatalogItem
 import com.klinup.app.data.models.Customer
+import com.klinup.app.data.models.ExhaustedSubInfo
 import com.klinup.app.data.models.Expense
 import com.klinup.app.data.models.Order
 import com.klinup.app.data.models.OrderItem
@@ -1500,7 +1501,8 @@ object KlinUpRepository {
         homePickup: Boolean = false,
         freeDelivery: Boolean = false,
         excessMode: String? = null,
-        excessAmount: Double = 0.0
+        excessAmount: Double = 0.0,
+        previousSubExhausted: ExhaustedSubInfo? = null
     ): Result<Pair<Order, Customer>> {
         return safeApiCatching(
             actionHint = "créer la commande",
@@ -1552,8 +1554,10 @@ object KlinUpRepository {
 
             val isSubOrder = modeReglement.equals("abonnement", ignoreCase = true)
             val totalClothesCount = selectedItems.sumOf { it.quantite }.coerceAtLeast(0)
+            val prevSubCovered = previousSubExhausted?.coveredClothes?.coerceAtLeast(0) ?: 0
+            val clothesToDeduct = if (prevSubCovered > 0) (totalClothesCount - prevSubCovered).coerceAtLeast(0) else totalClothesCount
             val activeSub = resolvedCustomer.activeSubscription
-            val isCashExcess = isSubOrder && activeSub != null && !activeSub.isExhausted && activeSub.remainingClothes < totalClothesCount && excessMode == "cash"
+            val isCashExcess = isSubOrder && activeSub != null && !activeSub.isExhausted && activeSub.remainingClothes < clothesToDeduct && excessMode == "cash"
             if (isSubOrder) {
                 if (activeSub == null) {
                     throw IllegalStateException("Ce client ne possède pas d'abonnement actif. Veuillez lui souscrire un forfait.")
@@ -1561,15 +1565,15 @@ object KlinUpRepository {
                 if (activeSub.isExhausted) {
                     throw IllegalStateException("Cet abonnement est épuisé (0 vêtement restant). Veuillez souscrire un nouvel abonnement ou changer de mode de règlement.")
                 }
-                if (activeSub.remainingClothes < totalClothesCount && !isCashExcess) {
+                if (activeSub.remainingClothes < clothesToDeduct && !isCashExcess) {
                     throw IllegalStateException(
-                        "Solde d'abonnement insuffisant (${activeSub.remainingClothes} vêtement(s) restant(s) pour $totalClothesCount demandé(s))."
+                        "Solde d'abonnement insuffisant (${activeSub.remainingClothes} vêtement(s) restant(s) pour $clothesToDeduct demandé(s))."
                     )
                 }
             }
 
             val coveredClothesCount = if (isSubOrder && activeSub != null) {
-                if (isCashExcess) activeSub.remainingClothes.coerceAtLeast(0) else totalClothesCount
+                if (isCashExcess) activeSub.remainingClothes.coerceAtLeast(0) else clothesToDeduct
             } else 0
             val freeDeliverySub = isSubOrder && isCustomerFreeDeliverySubscription(resolvedCustomer)
             val isFreeDelivery = freeDeliverySub || (homeDelivery && freeDelivery)
@@ -1601,6 +1605,7 @@ object KlinUpRepository {
                     excessMode = if (isCashExcess) "cash" else null,
                     excessClothes = if (isCashExcess && excClothes > 0) excClothes else null,
                     excessAmount = if (isCashExcess && excessAmount > 0.0) excessAmount else null,
+                    previousSubscriptionExhausted = previousSubExhausted,
                     livraisonGratuite = isFreeDelivery,
                     fraisRecuperation = if (effectivePickupFee > 0.0) effectivePickupFee else null,
                     withPickup = if (hasPickupFlag) true else null,
@@ -2372,16 +2377,22 @@ object KlinUpRepository {
             plan.article.contains("VIP", ignoreCase = true) -> 200
             else -> 25
         }
-        val prevRemaining = if (allowWhenActive && existingSub != null) existingSub.remainingClothes.coerceAtLeast(0) else 0
-        val totalWithCarryOver = clothesCount + prevRemaining
         val dureeJours = plan.dureeJours ?: 30
         val now = Instant.now()
         val expires = now.plusSeconds(dureeJours.toLong() * 86400L)
+        if (allowWhenActive && existingSub != null) {
+            val custName = _customers.value.firstOrNull { it.id == customerId }?.fullName ?: customerId
+            logSecurityEvent(
+                _currentUser.value,
+                "ABONNEMENT_EPUISE",
+                "Abonnement ${existingSub.name} de $custName épuisé et retiré lors de la souscription à ${plan.article}."
+            )
+        }
         val activeSub = ActiveSubscription(
             catalogItemId = plan.id,
             name = plan.article,
-            totalClothes = totalWithCarryOver,
-            remainingClothes = totalWithCarryOver,
+            totalClothes = clothesCount,
+            remainingClothes = clothesCount,
             dureeJours = dureeJours,
             subscribedAt = now.toString(),
             expiresAt = expires.toString(),

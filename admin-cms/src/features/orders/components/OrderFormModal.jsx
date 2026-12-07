@@ -41,6 +41,7 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
   const [subscribePlanId, setSubscribePlanId] = useState('');
   const [excessMode, setExcessMode] = useState('cash'); // 'cash' | 'new_subscription'
   const [excessPlanId, setExcessPlanId] = useState('');
+  const [settledPrevSub, setSettledPrevSub] = useState(null);
   const [pendingSubPaymentPlan, setPendingSubPaymentPlan] = useState(null);
   const [isSubscribingInline, setIsSubscribingInline] = useState(false);
   const [withDelivery, setWithDelivery] = useState(false);
@@ -83,7 +84,11 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
     setExpandedArticles([]);
     setPayWithSubscription(false);
     setSubscribePlanId('');
+    setExcessMode('cash');
+    setExcessPlanId('');
+    setSettledPrevSub(null);
     setWithDelivery(false);
+    setDeliveryType('paid');
     setWithPickup(false);
     setClothingSearchQuery('');
     setMomoRefNumber('');
@@ -198,9 +203,12 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
 
     const remainingSubClothes = Number(activeCustomer?.active_subscription?.remaining_clothes || 0);
     const totalClothes = getTotalClothesCount();
+    const effectiveClothesAgainstActive = settledPrevSub
+      ? Math.max(0, totalClothes - Number(settledPrevSub.covered_clothes || 0))
+      : totalClothes;
     const isPayingWithExistingSub = !!payWithSubscription && !subscribePlanId && !!activeCustomer?.active_subscription;
-    const hasSubExcess = isPayingWithExistingSub && totalClothes > remainingSubClothes;
-    const excessClothesCount = hasSubExcess ? (totalClothes - remainingSubClothes) : 0;
+    const hasSubExcess = isPayingWithExistingSub && effectiveClothesAgainstActive > remainingSubClothes;
+    const excessClothesCount = hasSubExcess ? (effectiveClothesAgainstActive - remainingSubClothes) : 0;
 
     const calculateExcessAmount = () => {
       if (!hasSubExcess) return 0;
@@ -338,6 +346,9 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
         pay_with_subscription: !!payWithSubscription,
         is_subscription_order: !!isSubscriptionActive,
         subscribe_plan_id: subscribePlanId,
+        ...(settledPrevSub ? {
+          previous_sub_exhausted: settledPrevSub
+        } : {}),
         ...(hasSubExcess && excessMode === 'cash' ? {
           excess_mode: 'cash',
           excess_clothes: excessClothesCount,
@@ -1478,34 +1489,57 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
                           {activeCustomer.active_subscription.name}
                         </span>
                       </div>
+                      {settledPrevSub && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                          <span style={{ fontSize: '12px', color: '#ef4444', fontWeight: 600 }}>
+                            Ancien forfait ({settledPrevSub.name})
+                          </span>
+                          <span style={{ fontSize: '12px', color: '#ef4444', fontWeight: 700 }}>
+                            -{settledPrevSub.covered_clothes} vêt. (Épuisé & retiré)
+                          </span>
+                        </div>
+                      )}
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                         <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500 }}>Solde Actuel</span>
                         <span style={{ fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600 }}>
                           {activeCustomer.active_subscription.remaining_clothes} vêt.
                         </span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500 }}>Vêtements Déduits</span>
-                        <span style={{ fontSize: '12px', color: 'var(--danger)', fontWeight: 700 }}>
-                          -{Math.min(getTotalClothesCount(), Number(activeCustomer.active_subscription.remaining_clothes || 0))} vêt.
-                        </span>
-                      </div>
-                      {hasCashExcessPreview && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                          <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 700 }}>
-                            Excédent Facturé (+{getTotalClothesCount() - Number(activeCustomer.active_subscription.remaining_clothes || 0)} vêt.)
-                          </span>
-                          <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 700 }}>
-                            {formatPrice(currentTotal)}
-                          </span>
-                        </div>
-                      )}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <span style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: 600 }}>Solde Restant (Abonnement)</span>
-                        <span style={{ fontSize: '13px', color: 'var(--success)', fontWeight: 700 }}>
-                          {Math.max(0, Number(activeCustomer.active_subscription.remaining_clothes || 0) - getTotalClothesCount())} vêt.
-                        </span>
-                      </div>
+                      {(() => {
+                        const neededFromActive = settledPrevSub
+                          ? Math.max(0, getTotalClothesCount() - Number(settledPrevSub.covered_clothes || 0))
+                          : getTotalClothesCount();
+                        const deductedFromActive = Math.min(neededFromActive, Number(activeCustomer.active_subscription.remaining_clothes || 0));
+                        const remainingAfter = Math.max(0, Number(activeCustomer.active_subscription.remaining_clothes || 0) - neededFromActive);
+                        return (
+                          <>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                              <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                                {settledPrevSub ? 'Excédent Déduit (Nouvel Abo)' : 'Vêtements Déduits'}
+                              </span>
+                              <span style={{ fontSize: '12px', color: 'var(--danger)', fontWeight: 700 }}>
+                                -{deductedFromActive} vêt.
+                              </span>
+                            </div>
+                            {hasCashExcessPreview && (
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 700 }}>
+                                  Excédent Facturé (+{neededFromActive - Number(activeCustomer.active_subscription.remaining_clothes || 0)} vêt.)
+                                </span>
+                                <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 700 }}>
+                                  {formatPrice(currentTotal)}
+                                </span>
+                              </div>
+                            )}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                              <span style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: 600 }}>Solde Restant (Abonnement)</span>
+                              <span style={{ fontSize: '13px', color: 'var(--success)', fontWeight: 700 }}>
+                                {remainingAfter} vêt.
+                              </span>
+                            </div>
+                          </>
+                        );
+                      })()}
                     </>
                   ) : (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -1598,7 +1632,17 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
             if (isSubscribingInline) return;
             setIsSubscribingInline(true);
             try {
+              const prevSubSnap = activeCustomer.active_subscription && Number(activeCustomer.active_subscription.remaining_clothes || 0) > 0
+                ? {
+                    name: activeCustomer.active_subscription.name || 'Abonnement',
+                    total_clothes: Number(activeCustomer.active_subscription.total_clothes || 25),
+                    covered_clothes: Number(activeCustomer.active_subscription.remaining_clothes || 0)
+                  }
+                : null;
               await db.subscribeCustomer(activeCustomer.id, pendingSubPaymentPlan.id, { allowWhenActive: true });
+              if (prevSubSnap) {
+                setSettledPrevSub(prevSubSnap);
+              }
               setExcessPlanId('');
               if (refreshAdminData) refreshAdminData();
               setSubscribePlanId('');

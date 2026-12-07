@@ -1742,12 +1742,16 @@ export const dbEngine = {
       const excessAmount = Number((orderData as any).excess_amount || 0);
       const isCashExcess = prevRemaining < totalClothes && excessMode === 'cash';
 
-      if (prevRemaining < totalClothes && !isCashExcess) {
-        throw new Error(`Solde d'abonnement insuffisant. Requis : ${totalClothes} vêtements, Disponible : ${prevRemaining} vêtements.`);
+      const prevSubExhausted = (orderData as any).previous_sub_exhausted;
+      const prevSubCovered = Math.max(0, Number(prevSubExhausted?.covered_clothes || 0));
+      const clothesToDeduct = prevSubCovered > 0 ? Math.max(0, totalClothes - prevSubCovered) : totalClothes;
+
+      if (prevRemaining < clothesToDeduct && !isCashExcess) {
+        throw new Error(`Solde d'abonnement insuffisant. Requis : ${clothesToDeduct} vêtements, Disponible : ${prevRemaining} vêtements.`);
       }
 
-      const clothesCoveredBySub = isCashExcess ? prevRemaining : totalClothes;
-      const excessClothes = isCashExcess ? (totalClothes - prevRemaining) : 0;
+      const clothesCoveredBySub = isCashExcess ? prevRemaining : clothesToDeduct;
+      const excessClothes = isCashExcess ? (clothesToDeduct - prevRemaining) : 0;
 
       sub.remaining_clothes = Math.max(0, prevRemaining - clothesCoveredBySub);
       sub.clothes_washed = (Number(sub.clothes_washed || 0) + clothesCoveredBySub);
@@ -1775,6 +1779,9 @@ export const dbEngine = {
         new_balance: sub.remaining_clothes,
         clothes_deducted: clothesCoveredBySub,
         livraison_gratuite: hasFreeDelivery,
+        ...(prevSubCovered > 0 ? {
+          previous_subscription_exhausted: prevSubExhausted
+        } : {}),
         ...(isCashExcess ? {
           excess_mode: 'cash',
           excess_clothes: excessClothes,
@@ -2620,17 +2627,22 @@ export const dbEngine = {
         else if (subPlan.article.includes('VIP') || subPlan.id === 'sub4') clothesCount = 200;
       }
 
-      const prevRemaining = options?.allowWhenActive && existingSub ? Math.max(0, Number(existingSub.remaining_clothes || 0)) : 0;
-      const totalWithCarryOver = clothesCount + prevRemaining;
       const dureeJours = Number((subPlan as any).duree_jours || (subPlan as any).duration_days || 30);
       const now = new Date();
       const expires = new Date(now.getTime() + dureeJours * 24 * 60 * 60 * 1000);
 
+      if (options?.allowWhenActive && existingSub) {
+        dbEngine.logAction(
+          'ABONNEMENT_EPUISE',
+          `Abonnement ${existingSub.name} de ${customer.prenom || ''} ${customer.nom || ''} épuisé et retiré lors de la souscription à ${subPlan.article}.`
+        );
+      }
+
       const activeSub = {
         catalog_item_id: subPlan.id,
         name: subPlan.article,
-        total_clothes: totalWithCarryOver,
-        remaining_clothes: totalWithCarryOver,
+        total_clothes: clothesCount,
+        remaining_clothes: clothesCount,
         duree_jours: dureeJours,
         livraison_gratuite: !!(subPlan as any).livraison_gratuite,
         subscribed_at: now.toISOString(),

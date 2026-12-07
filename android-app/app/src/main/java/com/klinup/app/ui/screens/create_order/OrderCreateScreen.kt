@@ -170,6 +170,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
     var suggestedSubPlan by remember { mutableStateOf<CatalogItem?>(null) }
     var excessMode by remember { mutableStateOf("cash") } // "cash" | "new_subscription"
     var excessSubPlan by remember { mutableStateOf<CatalogItem?>(null) }
+    var settledPrevSub by remember { mutableStateOf<com.klinup.app.data.models.ExhaustedSubInfo?>(null) }
     var pendingSubPaymentPlan by remember { mutableStateOf<CatalogItem?>(null) }
     var isSubscribingInline by remember { mutableStateOf(false) }
     var inlineSubFeedback by remember { mutableStateOf<String?>(null) }
@@ -295,8 +296,11 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
 
     val isSubscriptionPayment = paymentOption.key == "abonnement"
     val activeSubForExcess = selectedCustomer?.activeSubscription?.takeIf { !it.isExhausted }
+    val effectiveNeededFromActive = if (settledPrevSub != null) {
+        (totalCount - settledPrevSub!!.coveredClothes).coerceAtLeast(0)
+    } else totalCount
     val excessClothesCount = if (isSubscriptionPayment && activeSubForExcess != null) {
-        (totalCount - activeSubForExcess.remainingClothes).coerceAtLeast(0)
+        (effectiveNeededFromActive - activeSubForExcess.remainingClothes).coerceAtLeast(0)
     } else 0
     val hasSubExcess = excessClothesCount > 0
     val isCashExcess = isSubscriptionPayment && hasSubExcess && excessMode == "cash"
@@ -365,6 +369,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
         paymentOption = PAYMENT_OPTIONS.first()
         excessMode = "cash"
         excessSubPlan = null
+        settledPrevSub = null
         errorMessage = null
     }
 
@@ -1317,8 +1322,9 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                         )
                                     }
                                 } else if (activeSub != null && !activeSub.isExhausted) {
-                                    val hasEnough = activeSub.remainingClothes >= totalCount
-                                    val afterCount = (activeSub.remainingClothes - totalCount).coerceAtLeast(0)
+                                    val neededCount = effectiveNeededFromActive
+                                    val hasEnough = activeSub.remainingClothes >= neededCount
+                                    val afterCount = (activeSub.remainingClothes - neededCount).coerceAtLeast(0)
                                     val totalQuota = activeSub.totalClothes.coerceAtLeast(1)
                                     val remainingRatio = (activeSub.remainingClothes.toFloat() / totalQuota).coerceIn(0f, 1f)
                                     val afterRatio = (afterCount.toFloat() / totalQuota).coerceIn(0f, 1f)
@@ -1430,12 +1436,12 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                                             verticalArrangement = Arrangement.spacedBy(2.dp)
                                                         ) {
                                                             Text(
-                                                                text = "À déduire",
+                                                                text = if (settledPrevSub != null) "Excédent à déduire" else "À déduire",
                                                                 fontSize = 10.5.sp,
                                                                 color = InkMuted
                                                             )
                                                             Text(
-                                                                text = "-$totalCount vêtement(s)",
+                                                                text = "-$neededCount vêtement(s)",
                                                                 fontSize = 12.5.sp,
                                                                 fontWeight = FontWeight.Bold,
                                                                 color = BrandText
@@ -1809,11 +1815,20 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                             )
 
                             if (isSubscriptionPayment) {
+                                if (settledPrevSub != null) {
+                                    SummaryLine(
+                                        label = "Ancien forfait (${settledPrevSub!!.name})",
+                                        value = "-${settledPrevSub!!.coveredClothes} vêt. (Épuisé)",
+                                        labelColor = InkSecondary,
+                                        valueColor = MaterialTheme.klinUpColors.redText,
+                                        bold = false
+                                    )
+                                }
                                 val coveredCount = if (activeSubForExcess != null) {
-                                    totalCount.coerceAtMost(activeSubForExcess.remainingClothes.coerceAtLeast(0))
-                                } else totalCount
+                                    effectiveNeededFromActive.coerceAtMost(activeSubForExcess.remainingClothes.coerceAtLeast(0))
+                                } else effectiveNeededFromActive
                                 SummaryLine(
-                                    label = "Vêtements déduits",
+                                    label = if (settledPrevSub != null) "Excédent déduit (Nouvel Abo)" else "Vêtements déduits",
                                     value = "- $coveredCount vêtement(s)",
                                     labelColor = InkSecondary,
                                     valueColor = BrandText,
@@ -1982,8 +1997,8 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                         errorMessage = "Cet abonnement est épuisé (0 vêtement restant). Veuillez souscrire un nouvel abonnement ou changer de mode de règlement."
                                         return@Button
                                     }
-                                    if (sub.remainingClothes < totalCount && excessMode != "cash") {
-                                        errorMessage = "Solde d'abonnement insuffisant (${sub.remainingClothes} vêt. restant(s) pour $totalCount demandé(s)). Souscrivez un nouvel abonnement ou choisissez « Espèce / Facture »."
+                                    if (sub.remainingClothes < effectiveNeededFromActive && excessMode != "cash") {
+                                        errorMessage = "Solde d'abonnement insuffisant (${sub.remainingClothes} vêt. restant(s) pour $effectiveNeededFromActive demandé(s)). Souscrivez un nouvel abonnement ou choisissez « Espèce / Facture »."
                                         return@Button
                                     }
                                 }
@@ -2021,7 +2036,8 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                         homePickup = homePickup,
                                         freeDelivery = isFreeDelivery,
                                         excessMode = if (isCashExcess) "cash" else null,
-                                        excessAmount = if (isCashExcess) excessItemsAmount else 0.0
+                                        excessAmount = if (isCashExcess) excessItemsAmount else 0.0,
+                                        previousSubExhausted = settledPrevSub
                                     )
                                     isSubmitting = false
                                     if (res.isSuccess) {
@@ -2145,6 +2161,13 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                     isSubscribingInline = true
                     inlineSubFeedback = null
                     scope.launch {
+                        val prevSubSnap = targetCust.activeSubscription?.takeIf { !it.isExhausted }?.let {
+                            com.klinup.app.data.models.ExhaustedSubInfo(
+                                name = it.name,
+                                totalClothes = it.totalClothes,
+                                coveredClothes = it.remainingClothes
+                            )
+                        }
                         val subRes = KlinUpRepository.subscribeCustomer(
                             customerId = targetCust.id,
                             plan = planToPay,
@@ -2153,6 +2176,9 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                         isSubscribingInline = false
                         subRes.onSuccess { newSub ->
                             selectedCustomer = targetCust.copy(activeSubscription = newSub)
+                            if (prevSubSnap != null) {
+                                settledPrevSub = prevSubSnap
+                            }
                             suggestedSubPlan = null
                             excessSubPlan = null
                             pendingSubPaymentPlan = null

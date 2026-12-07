@@ -1085,6 +1085,22 @@ fun CustomerDetailScreen(
                         var current: SubHistItem? = null
                         for (ord in subOrders) {
                             val det = ord.subscriptionDetails
+                            det?.previousSubscriptionExhausted?.let { pPrev ->
+                                entries.add(
+                                    SubHistItem(
+                                        id = "sub_prev_${ord.id}",
+                                        planName = pPrev.name.ifBlank { "Abonnement" },
+                                        totalClothes = pPrev.totalClothes.coerceAtLeast(1),
+                                        usedClothes = pPrev.totalClothes.coerceAtLeast(1),
+                                        remainingClothes = 0,
+                                        lastBalance = 0,
+                                        startDate = ord.createdAt,
+                                        endDate = ord.createdAt,
+                                        exhausted = true,
+                                        isActive = false
+                                    )
+                                )
+                            }
                             val planName = det?.planName?.takeIf { it.isNotBlank() } ?: "Abonnement"
                             val total = (det?.totalClothes ?: det?.vetementsInclus ?: 25).coerceAtLeast(1)
                             val deducted = det?.clothesDeducted ?: det?.vetementsUtilises ?: det?.usedClothes ?: 0

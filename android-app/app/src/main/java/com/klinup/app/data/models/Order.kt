@@ -13,6 +13,13 @@ data class OrderItem(
 )
 
 @Serializable
+data class ExhaustedSubInfo(
+    val name: String = "",
+    @SerialName("total_clothes") val totalClothes: Int = 25,
+    @SerialName("covered_clothes") val coveredClothes: Int = 0
+)
+
+@Serializable
 data class SubscriptionDetails(
     @SerialName("plan_name") val planName: String? = null,
     @SerialName("vetements_utilises") val vetementsUtilises: Int? = null,
@@ -25,6 +32,7 @@ data class SubscriptionDetails(
     @SerialName("excess_mode") val excessMode: String? = null,
     @SerialName("excess_clothes") val excessClothes: Int? = null,
     @SerialName("excess_amount") val excessAmount: Double? = null,
+    @SerialName("previous_subscription_exhausted") val previousSubscriptionExhausted: ExhaustedSubInfo? = null,
     @SerialName("livraison_gratuite") val livraisonGratuite: Boolean = false,
     @SerialName("frais_recuperation") val fraisRecuperation: Double? = null,
     @SerialName("with_pickup") val withPickup: Boolean? = null,

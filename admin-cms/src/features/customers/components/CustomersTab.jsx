@@ -1614,6 +1614,21 @@ export default function CustomersTab({
 
                       for (const ord of clientSubOrders) {
                         const det = ord.subscription_details || {};
+                        if (det.previous_subscription_exhausted) {
+                          const pPrev = det.previous_subscription_exhausted;
+                          historyEntries.push({
+                            id: `sub_prev_${ord.id}`,
+                            planName: pPrev.name || 'Abonnement',
+                            totalClothes: Number(pPrev.total_clothes || 25),
+                            usedClothes: Number(pPrev.total_clothes || 25),
+                            remainingClothes: 0,
+                            lastBalance: 0,
+                            startDate: ord.created_at,
+                            endDate: ord.created_at,
+                            exhausted: true,
+                            isActive: false
+                          });
+                        }
                         const planName = det.immediate_subscription?.name || det.name || det.plan_name || 'Abonnement';
                         const totalClothes = Number(det.total_clothes || det.vetements_inclus || 25);
                         const deducted = Number(det.clothes_deducted ?? det.vetements_utilises ?? det.used_clothes ?? 0);
