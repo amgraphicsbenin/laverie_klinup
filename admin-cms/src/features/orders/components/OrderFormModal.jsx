@@ -39,6 +39,8 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
 
   const [payWithSubscription, setPayWithSubscription] = useState(false);
   const [subscribePlanId, setSubscribePlanId] = useState('');
+  const [excessMode, setExcessMode] = useState('cash'); // 'cash' | 'new_subscription'
+  const [excessPlanId, setExcessPlanId] = useState('');
   const [pendingSubPaymentPlan, setPendingSubPaymentPlan] = useState(null);
   const [isSubscribingInline, setIsSubscribingInline] = useState(false);
   const [withDelivery, setWithDelivery] = useState(false);
@@ -194,7 +196,37 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
       return;
     }
 
+    const remainingSubClothes = Number(activeCustomer?.active_subscription?.remaining_clothes || 0);
     const totalClothes = getTotalClothesCount();
+    const isPayingWithExistingSub = !!payWithSubscription && !subscribePlanId && !!activeCustomer?.active_subscription;
+    const hasSubExcess = isPayingWithExistingSub && totalClothes > remainingSubClothes;
+    const excessClothesCount = hasSubExcess ? (totalClothes - remainingSubClothes) : 0;
+
+    const calculateExcessAmount = () => {
+      if (!hasSubExcess) return 0;
+      let toSkip = remainingSubClothes;
+      let sum = 0;
+      for (const item of selectedArticles) {
+        const qty = Number(item.quantity || 0);
+        const unitPrice = Number(item.price || 0);
+        if (qty <= 0) continue;
+        if (toSkip >= qty) {
+          toSkip -= qty;
+        } else {
+          const uncoveredQty = qty - toSkip;
+          toSkip = 0;
+          sum += uncoveredQty * unitPrice;
+        }
+      }
+      if (orderUrgency === 'Express') {
+        const expressMarkupItem = catalog.find(c => c.id === 'setting_express_markup');
+        const expressMarkup = expressMarkupItem ? Number(expressMarkupItem.prix) : 50;
+        sum = Math.round(sum * (1 + expressMarkup / 100));
+      }
+      return sum;
+    };
+    const excessAmount = calculateExcessAmount();
+
     if (orderPaymentMethod === 'abonnement' && !activeCustomer?.active_subscription && !subscribePlanId) {
       alert("Ce client ne possède pas d'abonnement actif. Veuillez d'abord lui souscrire et régler un forfait d'abonnement ou changer de mode de règlement.");
       return;
@@ -206,12 +238,14 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
         return;
       }
     }
-    if (payWithSubscription && !subscribePlanId && activeCustomer && activeCustomer.active_subscription) {
-      const remaining = activeCustomer.active_subscription.remaining_clothes;
-      if (remaining < totalClothes) {
-        alert(`Solde d'abonnement insuffisant. Le solde du client (${remaining} vêtements) est insuffisant pour cette commande (${totalClothes} vêtements).`);
+    if (hasSubExcess && excessMode === 'new_subscription') {
+      const planToPay = excessPlanId ? catalog.find(c => c.id === excessPlanId && (c.categorie === 'abonnement' || c.service === 'abonnement')) : null;
+      if (planToPay) {
+        setPendingSubPaymentPlan(planToPay);
         return;
       }
+      alert(`Solde d'abonnement insuffisant (${remainingSubClothes} vêt. restants pour ${totalClothes} demandés). Veuillez sélectionner et souscrire un nouvel abonnement pour couvrir l'excès, ou choisir "Espèces / Facture".`);
+      return;
     }
 
     const currentTotal = selectedArticles.reduce((sum, item) => sum + (item.price * item.quantity), 0);
@@ -223,8 +257,12 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
     const isSubscriptionActive = (!!payWithSubscription || !!subscribePlanId) && activeCustomer && (!!activeCustomer.active_subscription || !!subscribePlanId);
     const isImmediateSub = !!subscribePlanId;
 
-    const finalModeReglement = isSubscriptionActive ? (isImmediateSub ? orderPaymentMethod : 'abonnement') : orderPaymentMethod;
-    const finalAvance = (isSubscriptionActive && !isImmediateSub) ? 0 : (parseFloat(orderAvance) || 0);
+    const finalModeReglement = isSubscriptionActive
+      ? (isImmediateSub ? orderPaymentMethod : (hasSubExcess && excessMode === 'cash' ? 'abonnement' : 'abonnement'))
+      : orderPaymentMethod;
+    const finalAvance = (isSubscriptionActive && !isImmediateSub && !(hasSubExcess && excessMode === 'cash'))
+      ? 0
+      : (parseFloat(orderAvance) || 0);
 
     if (finalModeReglement === 'Mobile Money') {
       const ref = momoRefNumber.trim();
@@ -254,8 +292,9 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
         : { fee: 0, distanceKm: 0, zoneLabel: 'N/A' };
       const pickupFee = withPickup ? (pickupCalc.fee || 0) : 0;
 
+      const excessBaseTotal = (hasSubExcess && excessMode === 'cash') ? Math.max(0, excessAmount - discountAmount) : 0;
       const finalNetTotal = (isSubscriptionActive && !isImmediateSub)
-        ? (deliveryFee + pickupFee)
+        ? (excessBaseTotal + deliveryFee + pickupFee)
         : (netTotal + deliveryFee + pickupFee);
 
       const newOrder = {
@@ -295,6 +334,11 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
         pay_with_subscription: !!payWithSubscription,
         is_subscription_order: !!isSubscriptionActive,
         subscribe_plan_id: subscribePlanId,
+        ...(hasSubExcess && excessMode === 'cash' ? {
+          excess_mode: 'cash',
+          excess_clothes: excessClothesCount,
+          excess_amount: excessAmount
+        } : {}),
         reference_paiement: finalModeReglement === 'Mobile Money' ? momoRefNumber.trim() : null,
         operateur_momo: finalModeReglement === 'Mobile Money' ? momoOperator : null
       };
@@ -475,35 +519,143 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
                       </span>
                     </div>
 
-                    {/* Alerte si solde insuffisant */}
-                    {payWithSubscription && !subscribePlanId && getTotalClothesCount() > activeCustomer.active_subscription.remaining_clothes && (
-                      <div style={{
-                        marginTop: '6px',
-                        backgroundColor: '#fff1f2',
-                        padding: '8px',
-                        borderRadius: '8px',
-                        border: '1px solid #ffe4e6',
-                        color: '#ef4444',
-                        fontSize: '11px',
-                        fontWeight: 700
-                      }}>
-                        Solde insuffisant ({getTotalClothesCount()} requis)
-                      </div>
-                    )}
+                    {/* Alerte si solde insuffisant + Option règlement de l'excès */}
+                    {payWithSubscription && !subscribePlanId && getTotalClothesCount() > activeCustomer.active_subscription.remaining_clothes && (() => {
+                      const rem = Number(activeCustomer.active_subscription.remaining_clothes || 0);
+                      const totalReq = getTotalClothesCount();
+                      const excCount = Math.max(0, totalReq - rem);
+                      let toSkip = rem;
+                      let excAmt = 0;
+                      for (const item of selectedArticles) {
+                        const qty = Number(item.quantity || 0);
+                        const unitPrice = Number(item.price || 0);
+                        if (qty <= 0) continue;
+                        if (toSkip >= qty) { toSkip -= qty; }
+                        else { excAmt += (qty - toSkip) * unitPrice; toSkip = 0; }
+                      }
+                      if (orderUrgency === 'Express') {
+                        const mk = catalog.find(c => c.id === 'setting_express_markup');
+                        excAmt = Math.round(excAmt * (1 + (mk ? Number(mk.prix) : 50) / 100));
+                      }
+                      const availablePlans = catalog.filter(c => (c.categorie === 'abonnement' || c.service === 'abonnement') && c.is_active !== false && c.statut !== 'inactif');
+                      return (
+                        <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          <div style={{
+                            backgroundColor: '#fff1f2',
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            border: '1px solid #ffe4e6',
+                            color: '#ef4444',
+                            fontSize: '11.5px',
+                            fontWeight: 700
+                          }}>
+                            Solde insuffisant : {totalReq} vêt. demandés pour {rem} restant(s) — Excès de +{excCount} vêt. ({formatPrice(excAmt)})
+                          </div>
 
-                    {/* Abonnement actif : nouvelle souscription bloquée sans résiliation */}
-                    <div style={{
-                      marginTop: '8px',
-                      padding: '8px 10px',
-                      borderRadius: '10px',
-                      backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                      border: '1px solid rgba(245, 158, 11, 0.25)',
-                      fontSize: '11.5px',
-                      color: '#b45309',
-                      fontWeight: 600
-                    }}>
-                      Souscription d'un autre forfait bloquée : résiliez d'abord l'abonnement en cours depuis la fiche client.
-                    </div>
+                          <div style={{
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '12px',
+                            padding: '10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px'
+                          }}>
+                            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#1e293b' }}>
+                              Règlement de l'excès (+{excCount} vêt.) :
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setExcessMode('cash');
+                                  setExcessPlanId('');
+                                }}
+                                style={{
+                                  padding: '8px 10px',
+                                  borderRadius: '10px',
+                                  border: `1.5px solid ${excessMode === 'cash' ? '#2563eb' : '#e2e8f0'}`,
+                                  backgroundColor: excessMode === 'cash' ? 'rgba(37, 99, 235, 0.1)' : '#f8fafc',
+                                  color: excessMode === 'cash' ? '#2563eb' : '#475569',
+                                  fontWeight: 700,
+                                  fontSize: '12px',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Espèces / Facture ({formatPrice(excAmt)})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setExcessMode('new_subscription')}
+                                style={{
+                                  padding: '8px 10px',
+                                  borderRadius: '10px',
+                                  border: `1.5px solid ${excessMode === 'new_subscription' ? '#7c3aed' : '#e2e8f0'}`,
+                                  backgroundColor: excessMode === 'new_subscription' ? 'rgba(124, 58, 237, 0.1)' : '#f8fafc',
+                                  color: excessMode === 'new_subscription' ? '#7c3aed' : '#475569',
+                                  fontWeight: 700,
+                                  fontSize: '12px',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Nouvel abonnement
+                              </button>
+                            </div>
+
+                            {excessMode === 'new_subscription' && (
+                              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '2px' }}>
+                                <select
+                                  style={{
+                                    flex: 1,
+                                    height: '40px',
+                                    backgroundColor: '#f8fafc',
+                                    border: '1.5px solid #cbd5e1',
+                                    borderRadius: '10px',
+                                    padding: '0 10px',
+                                    fontSize: '12.5px',
+                                    color: '#09090b',
+                                    fontWeight: 500,
+                                    outline: 'none'
+                                  }}
+                                  value={excessPlanId}
+                                  onChange={(e) => setExcessPlanId(e.target.value)}
+                                >
+                                  <option value="">-- Choisir un nouvel abonnement --</option>
+                                  {availablePlans.map(p => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.article} ({p.nombre_vetements || 25} vêt. · {p.prix.toLocaleString('fr-FR')} F)
+                                    </option>
+                                  ))}
+                                </select>
+                                {excessPlanId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const planToPay = availablePlans.find(c => c.id === excessPlanId);
+                                      if (planToPay) setPendingSubPaymentPlan(planToPay);
+                                    }}
+                                    style={{
+                                      height: '40px',
+                                      padding: '0 14px',
+                                      borderRadius: '10px',
+                                      backgroundColor: '#7c3aed',
+                                      color: '#ffffff',
+                                      border: 'none',
+                                      fontSize: '12px',
+                                      fontWeight: 700,
+                                      cursor: 'pointer',
+                                      whiteSpace: 'nowrap'
+                                    }}
+                                  >
+                                    Souscrire & Activer
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ) : (
                   <div style={{
@@ -976,15 +1128,20 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
 
             {/* Avance, Mode de règlement & Réduction en grille alignée */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '14px' }}>
+              {(() => {
+                const subRem = Number(activeCustomer?.active_subscription?.remaining_clothes || 0);
+                const hasCashExcess = isSubscriptionMode && !subscribePlanId && activeCustomer?.active_subscription && getTotalClothesCount() > subRem && excessMode === 'cash';
+                const disableAvance = isSubscriptionMode && !hasCashExcess;
+                return (
               <div>
                 <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px', display: 'block' }}>
                   Avance (FCFA)
                 </label>
                 <input
                   type="number"
-                  value={isSubscriptionMode ? '0' : orderAvance}
+                  value={disableAvance ? '0' : orderAvance}
                   onChange={(e) => setOrderAvance(e.target.value)}
-                  disabled={isSubscriptionMode}
+                  disabled={disableAvance}
                   style={{
                     width: '100%',
                     height: '42px',
@@ -993,13 +1150,15 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
                     borderRadius: '12px',
                     padding: '0 12px',
                     fontSize: '13px',
-                    color: isSubscriptionMode ? 'var(--text-muted)' : 'var(--text-primary)',
+                    color: disableAvance ? 'var(--text-muted)' : 'var(--text-primary)',
                     fontWeight: 500,
                     outline: 'none',
                     boxSizing: 'border-box'
                   }}
                 />
               </div>
+                );
+              })()}
 
               <div>
                 <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px', display: 'block' }}>
@@ -1159,12 +1318,29 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
                 currentTotal = subPlan ? subPlan.prix : 0;
                 isImmediateSub = true;
               } else if (isSubscriptionActive) {
-                currentTotal = 0;
+                const subRemPreview = Number(activeCustomer?.active_subscription?.remaining_clothes || 0);
+                const reqClothesPreview = getTotalClothesCount();
+                if (reqClothesPreview > subRemPreview && excessMode === 'cash') {
+                  let toSkip = subRemPreview;
+                  let excAmt = 0;
+                  for (const item of selectedArticles) {
+                    const qty = Number(item.quantity || 0);
+                    const unitPrice = Number(item.price || 0);
+                    if (qty <= 0) continue;
+                    if (toSkip >= qty) { toSkip -= qty; }
+                    else { excAmt += (qty - toSkip) * unitPrice; toSkip = 0; }
+                  }
+                  currentTotal = excAmt;
+                } else {
+                  currentTotal = 0;
+                }
               } else {
                 currentTotal = selectedArticles.reduce((sum, item) => sum + (item.price * item.quantity), 0);
               }
 
-              if (!isSubscriptionActive && orderUrgency === 'Express') {
+              const hasCashExcessPreview = isSubscriptionActive && !isImmediateSub && activeCustomer?.active_subscription && getTotalClothesCount() > Number(activeCustomer.active_subscription.remaining_clothes || 0) && excessMode === 'cash';
+
+              if ((!isSubscriptionActive || hasCashExcessPreview) && orderUrgency === 'Express') {
                 const expressMarkupItem = catalog.find(c => c.id === 'setting_express_markup');
                 const expressMarkup = expressMarkupItem ? Number(expressMarkupItem.prix) : 50;
                 currentTotal = Math.round(currentTotal * (1 + expressMarkup / 100));
@@ -1186,7 +1362,7 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
 
               const netTotal = currentTotal - discountAmount + deliveryFeePreview + pickupFeePreview;
 
-              const currentAvance = (isSubscriptionActive && !isImmediateSub) ? 0 : (parseFloat(orderAvance) || 0);
+              const currentAvance = (isSubscriptionActive && !isImmediateSub && !hasCashExcessPreview) ? 0 : (parseFloat(orderAvance) || 0);
               const currentReste = netTotal - currentAvance;
 
               const expressHours = catalog.find(c => c.id === 'setting_express_hours')?.prix || 24;
@@ -1305,13 +1481,23 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                         <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500 }}>Vêtements Déduits</span>
                         <span style={{ fontSize: '12px', color: 'var(--danger)', fontWeight: 700 }}>
-                          -{getTotalClothesCount()} vêt.
+                          -{Math.min(getTotalClothesCount(), Number(activeCustomer.active_subscription.remaining_clothes || 0))} vêt.
                         </span>
                       </div>
+                      {hasCashExcessPreview && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                          <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 700 }}>
+                            Excédent Facturé (+{getTotalClothesCount() - Number(activeCustomer.active_subscription.remaining_clothes || 0)} vêt.)
+                          </span>
+                          <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 700 }}>
+                            {formatPrice(currentTotal)}
+                          </span>
+                        </div>
+                      )}
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                         <span style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: 600 }}>Solde Restant (Abonnement)</span>
                         <span style={{ fontSize: '13px', color: 'var(--success)', fontWeight: 700 }}>
-                          {activeCustomer.active_subscription.remaining_clothes - getTotalClothesCount()} vêt.
+                          {Math.max(0, Number(activeCustomer.active_subscription.remaining_clothes || 0) - getTotalClothesCount())} vêt.
                         </span>
                       </div>
                     </>
@@ -1406,7 +1592,8 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
             if (isSubscribingInline) return;
             setIsSubscribingInline(true);
             try {
-              await db.subscribeCustomer(activeCustomer.id, pendingSubPaymentPlan.id);
+              await db.subscribeCustomer(activeCustomer.id, pendingSubPaymentPlan.id, { allowWhenActive: true });
+              setExcessPlanId('');
               if (refreshAdminData) refreshAdminData();
               setSubscribePlanId('');
               setPayWithSubscription(true);

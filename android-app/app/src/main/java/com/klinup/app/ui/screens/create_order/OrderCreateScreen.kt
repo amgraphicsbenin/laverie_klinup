@@ -166,6 +166,8 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
     var momoOperator by remember { mutableStateOf("MTN") }
     var paymentDropdownExpanded by remember { mutableStateOf(false) }
     var suggestedSubPlan by remember { mutableStateOf<CatalogItem?>(null) }
+    var excessMode by remember { mutableStateOf("cash") } // "cash" | "new_subscription"
+    var excessSubPlan by remember { mutableStateOf<CatalogItem?>(null) }
     var pendingSubPaymentPlan by remember { mutableStateOf<CatalogItem?>(null) }
     var isSubscribingInline by remember { mutableStateOf(false) }
     var inlineSubFeedback by remember { mutableStateOf<String?>(null) }
@@ -290,14 +292,48 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
     }
 
     val isSubscriptionPayment = paymentOption.key == "abonnement"
-    LaunchedEffect(isSubscriptionPayment) {
-        if (isSubscriptionPayment) {
+    val activeSubForExcess = selectedCustomer?.activeSubscription
+    val excessClothesCount = if (isSubscriptionPayment && activeSubForExcess != null) {
+        (totalCount - activeSubForExcess.remainingClothes).coerceAtLeast(0)
+    } else 0
+    val hasSubExcess = excessClothesCount > 0
+    val isCashExcess = isSubscriptionPayment && hasSubExcess && excessMode == "cash"
+
+    val excessItemsAmount = remember(isCashExcess, activeSubForExcess, availableCatalog, counts.toMap()) {
+        if (!isCashExcess || activeSubForExcess == null) 0.0
+        else {
+            var toSkip = activeSubForExcess.remainingClothes.coerceAtLeast(0)
+            var sum = 0.0
+            for (cat in availableCatalog) {
+                val qty = counts[cat.id] ?: 0
+                if (qty <= 0) continue
+                if (toSkip >= qty) {
+                    toSkip -= qty
+                } else {
+                    val uncoveredQty = qty - toSkip
+                    toSkip = 0
+                    sum += uncoveredQty * cat.prix
+                }
+            }
+            sum
+        }
+    }
+
+    LaunchedEffect(isSubscriptionPayment, isCashExcess) {
+        if (isSubscriptionPayment && !isCashExcess) {
             advanceText = "0"
+            reductionText = "0"
+            urgency = "Normal"
+        } else if (isSubscriptionPayment) {
             reductionText = "0"
             urgency = "Normal"
         }
     }
-    val effectiveItemsTotal = if (isSubscriptionPayment) 0.0 else itemsTotal
+    val effectiveItemsTotal = when {
+        isCashExcess -> excessItemsAmount
+        isSubscriptionPayment -> 0.0
+        else -> itemsTotal
+    }
     val expressFee = if (urgency == "Express" && !isSubscriptionPayment) {
         kotlin.math.round(itemsTotal * (appSettings.expressMarkup / 100.0))
     } else {
@@ -325,6 +361,8 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
         advanceText = "0"
         reductionText = "0"
         paymentOption = PAYMENT_OPTIONS.first()
+        excessMode = "cash"
+        excessSubPlan = null
         errorMessage = null
     }
 
@@ -1153,17 +1191,18 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    val disableAdvance = isSubscriptionPayment && !isCashExcess
                                     Text(
-                                        text = if (isSubscriptionPayment) "Avance (Bloqué)" else "Avance (FCFA)",
+                                        text = if (disableAdvance) "Avance (Bloqué)" else "Avance (FCFA)",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isSubscriptionPayment) InkMuted else InkSecondary
+                                        color = if (disableAdvance) InkMuted else InkSecondary
                                     )
                                     OutlinedTextField(
-                                        value = if (isSubscriptionPayment) "0" else advanceText,
-                                        onValueChange = { if (!isSubscriptionPayment) advanceText = it.filter { ch -> ch.isDigit() } },
-                                        enabled = !isSubscriptionPayment,
-                                        readOnly = isSubscriptionPayment,
+                                        value = if (disableAdvance) "0" else advanceText,
+                                        onValueChange = { if (!disableAdvance) advanceText = it.filter { ch -> ch.isDigit() } },
+                                        enabled = !disableAdvance,
+                                        readOnly = disableAdvance,
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         shape = RoundedCornerShape(16.dp),
@@ -1417,12 +1456,163 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                                     }
                                                 }
                                             } else {
+                                                val excCount = (totalCount - activeSub.remainingClothes).coerceAtLeast(0)
                                                 Text(
-                                                    text = "Solde insuffisant : $totalCount vêtement(s) demandé(s) pour ${activeSub.remainingClothes} restant(s).",
+                                                    text = "Solde insuffisant : $totalCount vêtement(s) demandé(s) pour ${activeSub.remainingClothes} restant(s) (+$excCount excès).",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = colors.redText
                                                 )
+
+                                                // Option de règlement de l'excès
+                                                Surface(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = CardWhite,
+                                                    border = BorderStroke(1.dp, CardBorder)
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Règlement de l'excès (+$excCount vêt.)",
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = InkPrimary
+                                                        )
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            val cashSel = excessMode == "cash"
+                                                            Surface(
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .clip(RoundedCornerShape(12.dp))
+                                                                    .clickable {
+                                                                        excessMode = "cash"
+                                                                        excessSubPlan = null
+                                                                    },
+                                                                shape = RoundedCornerShape(12.dp),
+                                                                color = if (cashSel) BrandBlue.copy(alpha = 0.12f) else SegmentedBg,
+                                                                border = BorderStroke(1.5.dp, if (cashSel) BrandBlue else CardBorder)
+                                                            ) {
+                                                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                                                    Text(
+                                                                        text = "Espèce / Facture",
+                                                                        fontSize = 12.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = if (cashSel) BrandText else InkSecondary
+                                                                    )
+                                                                    Text(
+                                                                        text = KlinUpRepository.formatFcfa(excessItemsAmount),
+                                                                        fontSize = 11.sp,
+                                                                        color = if (cashSel) BrandText else InkMuted
+                                                                    )
+                                                                }
+                                                            }
+
+                                                            val subSel = excessMode == "new_subscription"
+                                                            Surface(
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .clip(RoundedCornerShape(12.dp))
+                                                                    .clickable { excessMode = "new_subscription" },
+                                                                shape = RoundedCornerShape(12.dp),
+                                                                color = if (subSel) BrandBlue.copy(alpha = 0.12f) else SegmentedBg,
+                                                                border = BorderStroke(1.5.dp, if (subSel) BrandBlue else CardBorder)
+                                                            ) {
+                                                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                                                    Text(
+                                                                        text = "Nouvel abonnement",
+                                                                        fontSize = 12.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = if (subSel) BrandText else InkSecondary
+                                                                    )
+                                                                    Text(
+                                                                        text = "Souscrire un forfait",
+                                                                        fontSize = 11.sp,
+                                                                        color = if (subSel) BrandText else InkMuted
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+
+                                                        if (excessMode == "new_subscription") {
+                                                            if (subscriptionPlans.isEmpty()) {
+                                                                Text(
+                                                                    text = "Aucun forfait d'abonnement disponible dans le catalogue.",
+                                                                    fontSize = 12.sp,
+                                                                    color = colors.redText
+                                                                )
+                                                            } else {
+                                                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                                    items(subscriptionPlans, key = { it.id }) { plan ->
+                                                                        val selectedPlan = excessSubPlan?.id == plan.id
+                                                                        val clothesHint = plan.nombreVetements?.let { " • $it vêt." } ?: ""
+                                                                        Surface(
+                                                                            onClick = { excessSubPlan = plan },
+                                                                            shape = RoundedCornerShape(14.dp),
+                                                                            color = if (selectedPlan) BrandBlue else SegmentedBg,
+                                                                            border = BorderStroke(1.dp, if (selectedPlan) BrandBlue else InnerBorder)
+                                                                        ) {
+                                                                            Column(
+                                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                                            ) {
+                                                                                Text(
+                                                                                    text = plan.article,
+                                                                                    fontSize = 12.5.sp,
+                                                                                    fontWeight = FontWeight.Bold,
+                                                                                    color = if (selectedPlan) Color.White else InkPrimary
+                                                                                )
+                                                                                Text(
+                                                                                    text = "${KlinUpRepository.formatFcfa(plan.prix)}$clothesHint",
+                                                                                    fontSize = 11.sp,
+                                                                                    color = if (selectedPlan) Color.White.copy(alpha = 0.88f) else InkMuted
+                                                                                )
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+
+                                                                Button(
+                                                                    onClick = {
+                                                                        val planToSubscribe = excessSubPlan ?: subscriptionPlans.firstOrNull()
+                                                                        if (planToSubscribe == null || isSubscribingInline) return@Button
+                                                                        inlineSubFeedback = null
+                                                                        pendingSubPaymentPlan = planToSubscribe
+                                                                    },
+                                                                    enabled = !isSubscribingInline && subscriptionPlans.isNotEmpty(),
+                                                                    shape = RoundedCornerShape(50),
+                                                                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .height(42.dp)
+                                                                ) {
+                                                                    val targetPlan = excessSubPlan ?: subscriptionPlans.first()
+                                                                    Text(
+                                                                        text = "Souscrire ${targetPlan.article} (${KlinUpRepository.formatFcfa(targetPlan.prix)})",
+                                                                        fontSize = 12.5.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = Color.White
+                                                                    )
+                                                                }
+                                                            }
+
+                                                            if (!inlineSubFeedback.isNullOrBlank()) {
+                                                                Text(
+                                                                    text = inlineSubFeedback!!,
+                                                                    fontSize = 11.5.sp,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = colors.redText
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1595,13 +1785,25 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                             )
 
                             if (isSubscriptionPayment) {
+                                val coveredCount = if (activeSubForExcess != null) {
+                                    totalCount.coerceAtMost(activeSubForExcess.remainingClothes.coerceAtLeast(0))
+                                } else totalCount
                                 SummaryLine(
                                     label = "Vêtements déduits",
-                                    value = "- $totalCount vêtement(s)",
+                                    value = "- $coveredCount vêtement(s)",
                                     labelColor = InkSecondary,
                                     valueColor = BrandText,
                                     bold = false
                                 )
+                                if (isCashExcess) {
+                                    SummaryLine(
+                                        label = "Excédent hors forfait (+$excessClothesCount vêt.)",
+                                        value = "+ ${KlinUpRepository.formatFcfa(excessItemsAmount)}",
+                                        labelColor = InkSecondary,
+                                        valueColor = BrandText,
+                                        bold = true
+                                    )
+                                }
                             }
 
                             if (urgency == "Express" || expressFee > 0.0) {
@@ -1752,8 +1954,8 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                         errorMessage = "Ce client ne possède pas d'abonnement actif. Veuillez lui souscrire un forfait ou changer de mode de règlement."
                                         return@Button
                                     }
-                                    if (sub.remainingClothes < totalCount) {
-                                        errorMessage = "Solde d'abonnement insuffisant (${sub.remainingClothes} vêtement(s) restant(s) pour $totalCount demandé(s))."
+                                    if (sub.remainingClothes < totalCount && excessMode != "cash") {
+                                        errorMessage = "Solde d'abonnement insuffisant (${sub.remainingClothes} vêt. restant(s) pour $totalCount demandé(s)). Souscrivez un nouvel abonnement ou choisissez « Espèce / Facture »."
                                         return@Button
                                     }
                                 }
@@ -1789,7 +1991,9 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                         expressFee = expressFee,
                                         homeDelivery = homeDelivery,
                                         homePickup = homePickup,
-                                        freeDelivery = isFreeDelivery
+                                        freeDelivery = isFreeDelivery,
+                                        excessMode = if (isCashExcess) "cash" else null,
+                                        excessAmount = if (isCashExcess) excessItemsAmount else 0.0
                                     )
                                     isSubmitting = false
                                     if (res.isSuccess) {
@@ -1913,11 +2117,16 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                     isSubscribingInline = true
                     inlineSubFeedback = null
                     scope.launch {
-                        val subRes = KlinUpRepository.subscribeCustomer(targetCust.id, planToPay)
+                        val subRes = KlinUpRepository.subscribeCustomer(
+                            customerId = targetCust.id,
+                            plan = planToPay,
+                            allowWhenActive = targetCust.activeSubscription != null
+                        )
                         isSubscribingInline = false
                         subRes.onSuccess { newSub ->
                             selectedCustomer = targetCust.copy(activeSubscription = newSub)
                             suggestedSubPlan = null
+                            excessSubPlan = null
                             pendingSubPaymentPlan = null
                             inlineSubFeedback = null
                         }.onFailure { err ->

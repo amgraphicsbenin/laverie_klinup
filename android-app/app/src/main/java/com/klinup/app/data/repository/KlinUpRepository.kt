@@ -1489,7 +1489,9 @@ object KlinUpRepository {
         expressFee: Double = 0.0,
         homeDelivery: Boolean = false,
         homePickup: Boolean = false,
-        freeDelivery: Boolean = false
+        freeDelivery: Boolean = false,
+        excessMode: String? = null,
+        excessAmount: Double = 0.0
     ): Result<Pair<Order, Customer>> {
         return safeApiCatching(
             actionHint = "créer la commande",
@@ -1542,33 +1544,41 @@ object KlinUpRepository {
             val isSubOrder = modeReglement.equals("abonnement", ignoreCase = true)
             val totalClothesCount = selectedItems.sumOf { it.quantite }.coerceAtLeast(0)
             val activeSub = resolvedCustomer.activeSubscription
+            val isCashExcess = isSubOrder && activeSub != null && activeSub.remainingClothes < totalClothesCount && excessMode == "cash"
             if (isSubOrder) {
                 if (activeSub == null) {
                     throw IllegalStateException("Ce client ne possède pas d'abonnement actif. Veuillez lui souscrire un forfait.")
                 }
-                if (activeSub.remainingClothes < totalClothesCount) {
+                if (activeSub.remainingClothes < totalClothesCount && !isCashExcess) {
                     throw IllegalStateException(
                         "Solde d'abonnement insuffisant (${activeSub.remainingClothes} vêtement(s) restant(s) pour $totalClothesCount demandé(s))."
                     )
                 }
             }
 
+            val coveredClothesCount = if (isSubOrder && activeSub != null) {
+                if (isCashExcess) activeSub.remainingClothes.coerceAtLeast(0) else totalClothesCount
+            } else 0
             val freeDeliverySub = isSubOrder && isCustomerFreeDeliverySubscription(resolvedCustomer)
             val isFreeDelivery = freeDeliverySub || (homeDelivery && freeDelivery)
             val effectiveDeliveryFee = if (isFreeDelivery) 0.0 else deliveryFee.coerceAtLeast(0.0)
-            val itemsTotal = if (isSubOrder) 0.0 else selectedItems.sumOf { it.prix * it.quantite }
+            val itemsTotal = when {
+                isCashExcess -> excessAmount.coerceAtLeast(0.0)
+                isSubOrder -> 0.0
+                else -> selectedItems.sumOf { it.prix * it.quantite }
+            }
             val grossTotal = itemsTotal + expressFee.coerceAtLeast(0.0) + effectiveDeliveryFee + pickupFee.coerceAtLeast(0.0)
             val total = (grossTotal - reduction).coerceAtLeast(0.0)
-            val effectiveAdvance = if (isSubOrder && total <= 0.0) 0.0 else avancePayee.coerceAtLeast(0.0)
+            val effectiveAdvance = if (isSubOrder && !isCashExcess && total <= 0.0) 0.0 else avancePayee.coerceAtLeast(0.0)
             val effectivePickupFee = pickupFee.coerceAtLeast(0.0)
             val hasPickupFlag = homePickup || effectivePickupFee > 0.0
             val hasDeliveryFlag = homeDelivery || effectiveDeliveryFee > 0.0
             val subDetails = if ((isSubOrder && activeSub != null) || hasPickupFlag || hasDeliveryFlag) {
                 SubscriptionDetails(
                     planName = if (isSubOrder) activeSub?.name else null,
-                    vetementsUtilises = if (isSubOrder) totalClothesCount else null,
+                    vetementsUtilises = if (isSubOrder) coveredClothesCount else null,
                     vetementsInclus = if (isSubOrder) activeSub?.totalClothes else null,
-                    usedClothes = if (isSubOrder) totalClothesCount else null,
+                    usedClothes = if (isSubOrder) coveredClothesCount else null,
                     totalClothes = if (isSubOrder) activeSub?.totalClothes else null,
                     livraisonGratuite = isFreeDelivery,
                     fraisRecuperation = if (effectivePickupFee > 0.0) effectivePickupFee else null,
@@ -1635,10 +1645,10 @@ object KlinUpRepository {
             }
 
             // Déduire le nombre de vêtements de l'abonnement actif si paiement par abonnement
-            if (isSubOrder && activeSub != null && totalClothesCount > 0) {
+            if (isSubOrder && activeSub != null && coveredClothesCount > 0) {
                 val updatedSub = activeSub.copy(
-                    remainingClothes = (activeSub.remainingClothes - totalClothesCount).coerceAtLeast(0),
-                    clothesWashed = (activeSub.clothesWashed ?: 0) + totalClothesCount
+                    remainingClothes = (activeSub.remainingClothes - coveredClothesCount).coerceAtLeast(0),
+                    clothesWashed = (activeSub.clothesWashed ?: 0) + coveredClothesCount
                 )
                 runCatching {
                     client.from("customers").update(CustomerSubscriptionPatch(activeSubscription = updatedSub)) {
@@ -2311,12 +2321,16 @@ object KlinUpRepository {
         newPoints
     }
 
-    suspend fun subscribeCustomer(customerId: String, plan: CatalogItem): Result<ActiveSubscription> = safeApiCatching(
+    suspend fun subscribeCustomer(
+        customerId: String,
+        plan: CatalogItem,
+        allowWhenActive: Boolean = false
+    ): Result<ActiveSubscription> = safeApiCatching(
         actionHint = "souscrire à l'abonnement",
         fallback = "Impossible d'activer l'abonnement. Veuillez réessayer."
     ) {
         val existingSub = _customers.value.firstOrNull { it.id == customerId }?.activeSubscription
-        if (existingSub != null) {
+        if (existingSub != null && !allowWhenActive) {
             throw IllegalStateException("Ce client possède déjà un abonnement actif (${existingSub.name}). Résiliez-le avant d'en souscrire un nouveau.")
         }
         val clothesCount = plan.nombreVetements ?: when {
@@ -2325,14 +2339,16 @@ object KlinUpRepository {
             plan.article.contains("VIP", ignoreCase = true) -> 200
             else -> 25
         }
+        val prevRemaining = if (allowWhenActive && existingSub != null) existingSub.remainingClothes.coerceAtLeast(0) else 0
+        val totalWithCarryOver = clothesCount + prevRemaining
         val dureeJours = plan.dureeJours ?: 30
         val now = Instant.now()
         val expires = now.plusSeconds(dureeJours.toLong() * 86400L)
         val activeSub = ActiveSubscription(
             catalogItemId = plan.id,
             name = plan.article,
-            totalClothes = clothesCount,
-            remainingClothes = clothesCount,
+            totalClothes = totalWithCarryOver,
+            remainingClothes = totalWithCarryOver,
             dureeJours = dureeJours,
             subscribedAt = now.toString(),
             expiresAt = expires.toString(),

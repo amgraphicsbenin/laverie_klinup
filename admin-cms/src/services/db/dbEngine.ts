@@ -1734,26 +1734,39 @@ export const dbEngine = {
       // Commande couverte par un forfait existant : les vêtements sont déjà réglés
       const sub = (customer as any).active_subscription;
       const prevRemaining = Number(sub.remaining_clothes || 0);
-      if (prevRemaining < totalClothes) {
+      const excessMode = (orderData as any).excess_mode;
+      const excessAmount = Number((orderData as any).excess_amount || 0);
+      const isCashExcess = prevRemaining < totalClothes && excessMode === 'cash';
+
+      if (prevRemaining < totalClothes && !isCashExcess) {
         throw new Error(`Solde d'abonnement insuffisant. Requis : ${totalClothes} vêtements, Disponible : ${prevRemaining} vêtements.`);
       }
-      sub.remaining_clothes = Math.max(0, prevRemaining - totalClothes);
-      sub.clothes_washed = (Number(sub.clothes_washed || 0) + totalClothes);
 
-      // Seuls les frais de livraison / récupération sont dus en numéraire (sauf si livraison gratuite incluse)
+      const clothesCoveredBySub = isCashExcess ? prevRemaining : totalClothes;
+      const excessClothes = isCashExcess ? (totalClothes - prevRemaining) : 0;
+
+      sub.remaining_clothes = Math.max(0, prevRemaining - clothesCoveredBySub);
+      sub.clothes_washed = (Number(sub.clothes_washed || 0) + clothesCoveredBySub);
+
+      // Seuls les frais de livraison / récupération (et l'excès éventuel) sont dus en numéraire
       const hasFreeDelivery = dbEngine.isCustomerFreeDeliverySubscription(customer);
       if (hasFreeDelivery) {
         deliveryFee = 0;
       }
-      calculatedTotal = deliveryFee + pickupFee;
+      calculatedTotal = (isCashExcess ? Math.max(0, excessAmount - discountAmount) : 0) + deliveryFee + pickupFee;
       subDetails = {
         ...subDetails,
         name: sub.name,
         total_clothes: sub.total_clothes,
         previous_balance: prevRemaining,
         new_balance: sub.remaining_clothes,
-        clothes_deducted: totalClothes,
-        livraison_gratuite: hasFreeDelivery
+        clothes_deducted: clothesCoveredBySub,
+        livraison_gratuite: hasFreeDelivery,
+        ...(isCashExcess ? {
+          excess_mode: 'cash',
+          excess_clothes: excessClothes,
+          excess_amount: excessAmount
+        } : {})
       };
     } else if (isImmediateSub) {
       // Nouvelle souscription immédiate
@@ -1828,7 +1841,7 @@ export const dbEngine = {
       type_service: orderData.type_service || (itemsList[0] ? itemsList[0].service : 'lavage_simple'),
       niveau_urgence: orderData.niveau_urgence || 'Normal',
       mode_reglement: isSubOrder ? (isImmediateSub ? (orderData.mode_reglement || 'especes') : 'abonnement') : (orderData.mode_reglement || 'especes'),
-      avance_payee: isSubOrder && !isImmediateSub && (deliveryFee + pickupFee === 0) ? 0 : Number(orderData.avance_payee || orderData.avance || 0),
+      avance_payee: isSubOrder && !isImmediateSub && (deliveryFee + pickupFee === 0) && (orderData as any).excess_mode !== 'cash' ? 0 : Number(orderData.avance_payee || orderData.avance || 0),
       prix_total: calculatedTotal,
       total: calculatedTotal,
       remise_pourcentage: discountPercent,
@@ -2577,11 +2590,12 @@ export const dbEngine = {
   },
 
   // --- GESTION DES ABONNEMENTS CLIENTS ---
-  subscribeCustomer: async (customerId: string, catalogItemId: string): Promise<Customer | undefined> => {
+  subscribeCustomer: async (customerId: string, catalogItemId: string, options?: { allowWhenActive?: boolean }): Promise<Customer | undefined> => {
     const customer = memoryDb.customers.find(c => c.id === customerId);
     const subPlan = memoryDb.catalog.find(c => c.id === catalogItemId && (c.service === 'abonnement' || c.categorie === 'abonnement'));
-    if (customer && (customer as any).active_subscription) {
-      throw new Error(`Ce client possède déjà un abonnement actif (${(customer as any).active_subscription.name}). Résiliez-le avant d'en souscrire un nouveau.`);
+    const existingSub = (customer as any)?.active_subscription;
+    if (customer && existingSub && !options?.allowWhenActive) {
+      throw new Error(`Ce client possède déjà un abonnement actif (${existingSub.name}). Résiliez-le avant d'en souscrire un nouveau.`);
     }
     if (customer && subPlan) {
       let clothesCount = (subPlan as any).nombre_vetements || 25;
@@ -2591,6 +2605,8 @@ export const dbEngine = {
         else if (subPlan.article.includes('VIP') || subPlan.id === 'sub4') clothesCount = 200;
       }
 
+      const prevRemaining = options?.allowWhenActive && existingSub ? Math.max(0, Number(existingSub.remaining_clothes || 0)) : 0;
+      const totalWithCarryOver = clothesCount + prevRemaining;
       const dureeJours = Number((subPlan as any).duree_jours || (subPlan as any).duration_days || 30);
       const now = new Date();
       const expires = new Date(now.getTime() + dureeJours * 24 * 60 * 60 * 1000);
@@ -2598,8 +2614,8 @@ export const dbEngine = {
       const activeSub = {
         catalog_item_id: subPlan.id,
         name: subPlan.article,
-        total_clothes: clothesCount,
-        remaining_clothes: clothesCount,
+        total_clothes: totalWithCarryOver,
+        remaining_clothes: totalWithCarryOver,
         duree_jours: dureeJours,
         livraison_gratuite: !!(subPlan as any).livraison_gratuite,
         subscribed_at: now.toISOString(),
