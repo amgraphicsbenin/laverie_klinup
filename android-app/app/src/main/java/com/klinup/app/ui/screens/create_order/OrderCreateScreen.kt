@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -90,6 +91,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -299,8 +301,8 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
     val hasSubExcess = excessClothesCount > 0
     val isCashExcess = isSubscriptionPayment && hasSubExcess && excessMode == "cash"
 
-    val excessItemsAmount = remember(isCashExcess, activeSubForExcess, availableCatalog, counts.toMap()) {
-        if (!isCashExcess || activeSubForExcess == null) 0.0
+    val excessItemsAmount = remember(isSubscriptionPayment, hasSubExcess, activeSubForExcess, availableCatalog, counts.toMap()) {
+        if (!isSubscriptionPayment || !hasSubExcess || activeSubForExcess == null) 0.0
         else {
             var toSkip = activeSubForExcess.remainingClothes.coerceAtLeast(0)
             var sum = 0.0
@@ -1588,16 +1590,21 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                                                     enabled = !isSubscribingInline && subscriptionPlans.isNotEmpty(),
                                                                     shape = RoundedCornerShape(50),
                                                                     colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                                                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                                                     modifier = Modifier
                                                                         .fillMaxWidth()
-                                                                        .height(42.dp)
+                                                                        .heightIn(min = 44.dp)
                                                                 ) {
                                                                     val targetPlan = excessSubPlan ?: subscriptionPlans.first()
                                                                     Text(
                                                                         text = "Souscrire ${targetPlan.article} (${KlinUpRepository.formatFcfa(targetPlan.prix)})",
                                                                         fontSize = 12.5.sp,
                                                                         fontWeight = FontWeight.Bold,
-                                                                        color = Color.White
+                                                                        color = Color.White,
+                                                                        textAlign = TextAlign.Center,
+                                                                        lineHeight = 17.sp,
+                                                                        maxLines = 2,
+                                                                        overflow = TextOverflow.Ellipsis
                                                                     )
                                                                 }
                                                             }
@@ -1692,9 +1699,10 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                                     enabled = !isSubscribingInline && (suggestedSubPlan != null || subscriptionPlans.isNotEmpty()),
                                                     shape = RoundedCornerShape(50),
                                                     colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(42.dp)
+                                                        .heightIn(min = 44.dp)
                                                 ) {
                                                     if (isSubscribingInline) {
                                                         CircularProgressIndicator(
@@ -1708,7 +1716,11 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                                             text = "Souscrire ${targetPlan.article} (${KlinUpRepository.formatFcfa(targetPlan.prix)})",
                                                             fontSize = 12.5.sp,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = Color.White
+                                                            color = Color.White,
+                                                            textAlign = TextAlign.Center,
+                                                            lineHeight = 17.sp,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 }

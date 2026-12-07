@@ -418,6 +418,95 @@ object AppUpdateManager {
         return false
     }
 
+    /**
+     * Transforme les notes techniques (commits Git ou texte brut) en liste claire et accessible
+     * pour un utilisateur final dans la langue active de l'application.
+     */
+    fun formatUserFriendlyReleaseNotes(
+        rawNotes: String,
+        language: String = java.util.Locale.getDefault().language
+    ): List<String> {
+        val isEnglish = language.lowercase().startsWith("en")
+        val lines = rawNotes
+            .lineSequence()
+            .map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").trim() }
+            .filter { it.isNotBlank() }
+            .toList()
+
+        if (lines.isEmpty()) {
+            return listOf(
+                if (isEnglish) "General speed, reliability, and display improvements."
+                else "Améliorations générales de rapidité, de stabilité et d'affichage."
+            )
+        }
+
+        val results = linkedSetOf<String>()
+        for (rawLine in lines) {
+            val lower = rawLine.lowercase()
+            val mapped = when {
+                "excess" in lower || "excès" in lower || "exces" in lower || "surplus" in lower ->
+                    if (isEnglish) "Pay extra clothes on an active subscription directly in cash or with a new plan."
+                    else "Possibilité de régler les vêtements en surplus sur un abonnement (en espèces ou avec un nouvel abonnement)."
+
+                "free delivery" in lower || "livraison gratuite" in lower || "free/paid delivery" in lower ->
+                    if (isEnglish) "Choose between paid or free delivery when creating a new order."
+                    else "Choix entre livraison payante ou livraison gratuite lors de la création d'une commande."
+
+                "expenses kpi" in lower || "dépense" in lower || "depense" in lower || "net ca" in lower ->
+                    if (isEnglish) "Added expenses tracking on the home screen and net revenue calculation."
+                    else "Nouveau suivi des dépenses sur l'accueil et calcul automatique du chiffre d'affaires net."
+
+                "whatsapp" in lower ->
+                    if (isEnglish) "Improved customer WhatsApp notifications throughout order tracking."
+                    else "Amélioration des messages WhatsApp envoyés aux clients à chaque étape de la commande."
+
+                "tablet" in lower || "responsive" in lower || "navigation rail" in lower ->
+                    if (isEnglish) "Improved layout and comfort on tablets and large screens."
+                    else "Meilleur affichage et navigation plus confortable sur tablette et grand écran."
+
+                "realtime" in lower || "temps reel" in lower || "temps réel" in lower || "synchronisation" in lower ->
+                    if (isEnglish) "Faster real-time updates when order statuses change."
+                    else "Mise à jour plus rapide et automatique du statut des commandes."
+
+                "airtel" in lower || "momo" in lower || "mobile money" in lower || "folding" in lower || "pliage" in lower ->
+                    if (isEnglish) "Added new Mobile Money options and improved customer preferences."
+                    else "Ajout de nouveaux moyens de paiement Mobile Money et amélioration des préférences client."
+
+                "gps" in lower || "tracking" in lower || "localisation" in lower ->
+                    if (isEnglish) "Improved delivery GPS tracking and background reliability."
+                    else "Amélioration du suivi GPS des livraisons."
+
+                "notification" in lower ->
+                    if (isEnglish) "Cleaner and clearer order notifications."
+                    else "Notifications de suivi des commandes plus claires."
+
+                "veille" in lower || "session" in lower || "creation de commande" in lower ->
+                    if (isEnglish) "Improved order creation reliability and session persistence."
+                    else "Fiabilité renforcée lors de la création de commande et conservation de votre session."
+
+                else -> {
+                    val cleaned = rawLine
+                        .replace(Regex("^[a-zA-Z]+\\([^)]*\\):\\s*"), "")
+                        .replace(Regex("^[a-zA-Z]+:\\s*"), "")
+                        .replace(Regex("\\s*\\([0-9a-f]{6,10}\\)\\s*$"), "")
+                        .trim()
+                        .replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString() }
+                    cleaned.takeIf { it.isNotBlank() }
+                }
+            }
+            if (!mapped.isNullOrBlank()) results.add(mapped)
+        }
+
+        return if (results.isEmpty()) {
+            listOf(
+                if (isEnglish) "General speed, reliability, and display improvements."
+                else "Améliorations générales de rapidité, de stabilité et d'affichage."
+            )
+        } else {
+            results.toList()
+        }
+    }
+
     private fun fetchJsonWithCode(urlString: String): Pair<Int, JSONObject?> {
         val (_, conn) = openFollowingRedirects(urlString, connectTimeoutMs = 8_000, readTimeoutMs = 8_000)
         return try {

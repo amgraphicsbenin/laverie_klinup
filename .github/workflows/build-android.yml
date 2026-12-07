@@ -88,7 +88,7 @@ jobs:
           BUILD_NUMBER=${{ github.run_number }}
           ENV_LABEL="${{ env.APP_ENV }}"
           APK_FILE_NAME="klinup-${ENV_LABEL}-v${VERSION_NAME}-b${BUILD_NUMBER}.apk"
-          COMMIT_NOTES=$(git log -n 5 --pretty=format:"• %s (%h)")
+          COMMIT_NOTES=$(git log -n 5 --pretty=format:"• %s" | sed -E 's/^• [a-zA-Z]+(\([^)]*\))?:[[:space:]]*/• /')
           
           echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
           echo "BUILD_NUMBER=${BUILD_NUMBER}" >> $GITHUB_ENV

@@ -55,14 +55,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -1463,21 +1466,71 @@ fun ProfileScreen(onLogout: () -> Unit) {
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val isEnglishLocale = remember {
+                        java.util.Locale.getDefault().language.lowercase().startsWith("en")
+                    }
+                    val friendlyNotes = remember(info.releaseNotes, isEnglishLocale) {
+                        AppUpdateManager.formatUserFriendlyReleaseNotes(
+                            rawNotes = info.releaseNotes,
+                            language = if (isEnglishLocale) "en" else "fr"
+                        )
+                    }
                     Text(
                         text = if (isDownloadingUpdate) {
-                            "Téléchargement de la version v${info.versionName} (#${info.versionCode}) en cours…"
+                            if (isEnglishLocale) {
+                                "Downloading version v${info.versionName} (#${info.versionCode})…"
+                            } else {
+                                "Téléchargement de la version v${info.versionName} (#${info.versionCode}) en cours…"
+                            }
                         } else {
-                            "Une nouvelle version (v${info.versionName} • build #${info.versionCode}) est disponible. Souhaitez-vous la télécharger et l'installer ?"
+                            if (isEnglishLocale) {
+                                "A new version (v${info.versionName}) is available. Would you like to download and install it?"
+                            } else {
+                                "Une nouvelle version (v${info.versionName}) est disponible. Souhaitez-vous la télécharger et l'installer ?"
+                            }
                         },
                         color = p.ink,
                         fontSize = 14.sp
                     )
-                    if (info.releaseNotes.isNotBlank()) {
-                        Text(
-                            text = info.releaseNotes,
-                            color = p.muted,
-                            fontSize = 12.sp
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = p.chip,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (isEnglishLocale) "What's new in this version" else "Nouveautés & améliorations",
+                                color = p.ink,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            friendlyNotes.forEach { note ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        text = "•",
+                                        color = BrandText,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = note,
+                                        color = p.muted,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (isDownloadingUpdate) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
