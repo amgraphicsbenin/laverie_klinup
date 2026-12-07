@@ -321,12 +321,13 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
         }
     }
 
-    LaunchedEffect(isSubscriptionPayment, isCashExcess) {
+    LaunchedEffect(isSubscriptionPayment, isCashExcess, excessItemsAmount) {
         if (isSubscriptionPayment && !isCashExcess) {
             advanceText = "0"
             reductionText = "0"
             urgency = "Normal"
-        } else if (isSubscriptionPayment) {
+        } else if (isSubscriptionPayment && isCashExcess) {
+            advanceText = excessItemsAmount.toInt().toString()
             reductionText = "0"
             urgency = "Normal"
         }
@@ -1195,10 +1196,18 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                 ) {
                                     val disableAdvance = isSubscriptionPayment && !isCashExcess
                                     Text(
-                                        text = if (disableAdvance) "Avance (Bloqué)" else "Avance (FCFA)",
+                                        text = when {
+                                            disableAdvance -> "Avance (Bloqué)"
+                                            isCashExcess -> "Avance * (Excès requis)"
+                                            else -> "Avance (FCFA)"
+                                        },
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (disableAdvance) InkMuted else InkSecondary
+                                        color = when {
+                                            disableAdvance -> InkMuted
+                                            isCashExcess -> BrandText
+                                            else -> InkSecondary
+                                        }
                                     )
                                     OutlinedTextField(
                                         value = if (disableAdvance) "0" else advanceText,
@@ -1977,6 +1986,13 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                     if (sub.remainingClothes < totalCount && excessMode != "cash") {
                                         errorMessage = "Solde d'abonnement insuffisant (${sub.remainingClothes} vêt. restant(s) pour $totalCount demandé(s)). Souscrivez un nouvel abonnement ou choisissez « Espèce / Facture »."
                                         return@Button
+                                    }
+                                    if (isCashExcess) {
+                                        val requiredExcess = (excessItemsAmount - reductionAmount).coerceAtLeast(0.0)
+                                        if (advanceAmount < requiredExcess) {
+                                            errorMessage = "Paiement de l'excès obligatoire (${KlinUpRepository.formatFcfa(requiredExcess)} minimum requis)."
+                                            return@Button
+                                        }
                                     }
                                 }
                                 if (((homeDelivery && !isFreeDelivery) || homePickup) && !hasValidOrderLocation) {

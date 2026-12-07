@@ -1573,6 +1573,12 @@ object KlinUpRepository {
             val grossTotal = itemsTotal + expressFee.coerceAtLeast(0.0) + effectiveDeliveryFee + pickupFee.coerceAtLeast(0.0)
             val total = (grossTotal - reduction).coerceAtLeast(0.0)
             val effectiveAdvance = if (isSubOrder && !isCashExcess && total <= 0.0) 0.0 else avancePayee.coerceAtLeast(0.0)
+            if (isCashExcess) {
+                val requiredExcess = (excessAmount - reduction).coerceAtLeast(0.0)
+                if (effectiveAdvance < requiredExcess) {
+                    throw IllegalStateException("Le paiement de l'excès (${formatFcfa(requiredExcess)}) est obligatoire.")
+                }
+            }
             val effectivePickupFee = pickupFee.coerceAtLeast(0.0)
             val hasPickupFlag = homePickup || effectivePickupFee > 0.0
             val hasDeliveryFlag = homeDelivery || effectiveDeliveryFee > 0.0

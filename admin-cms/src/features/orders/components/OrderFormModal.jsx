@@ -268,6 +268,14 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
       ? 0
       : (parseFloat(orderAvance) || 0);
 
+    if (hasSubExcess && excessMode === 'cash') {
+      const minExcessPayment = Math.max(0, excessAmount - discountAmount);
+      if (finalAvance < minExcessPayment) {
+        alert(`Paiement de l'excès obligatoire : veuillez saisir une avance d'au moins ${formatPrice(minExcessPayment)} pour régler l'excédent de ${excessClothesCount} vêtement(s).`);
+        return;
+      }
+    }
+
     if (finalModeReglement === 'Mobile Money') {
       const ref = momoRefNumber.trim();
       if (!ref) {
@@ -1136,12 +1144,12 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '14px' }}>
               {(() => {
                 const subRem = Number(activeCustomer?.active_subscription?.remaining_clothes || 0);
-                const hasCashExcess = isSubscriptionMode && !subscribePlanId && activeCustomer?.active_subscription && getTotalClothesCount() > subRem && excessMode === 'cash';
+                const hasCashExcess = isSubscriptionMode && !subscribePlanId && activeCustomer?.active_subscription && subRem > 0 && getTotalClothesCount() > subRem && excessMode === 'cash';
                 const disableAvance = isSubscriptionMode && !hasCashExcess;
                 return (
               <div>
-                <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px', display: 'block' }}>
-                  Avance (FCFA)
+                <label style={{ fontSize: '11px', fontWeight: 600, color: hasCashExcess ? '#2563eb' : 'var(--text-primary)', marginBottom: '4px', display: 'block' }}>
+                  {hasCashExcess ? 'Avance (FCFA) * (Excès requis)' : 'Avance (FCFA)'}
                 </label>
                 <input
                   type="number"
