@@ -374,10 +374,13 @@ fun OrderDetailScreen(
                         }
 
                         val sub = order.subscriptionDetails
-                        if (order.isSubscriptionOrder || sub != null || order.modeReglement.equals("abonnement", ignoreCase = true)) {
-                            val used = sub?.vetementsUtilises ?: sub?.usedClothes ?: 0
-                            val total = (sub?.vetementsInclus ?: sub?.totalClothes ?: 25).coerceAtLeast(1)
-                            val ratio = (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        val isSubOrder = order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)
+                        if (isSubOrder || sub != null) {
+                            val used = sub?.clothesDeducted ?: sub?.vetementsUtilises ?: sub?.usedClothes ?: 0
+                            val total = (sub?.vetementsInclus ?: sub?.totalClothes ?: customer?.activeSubscription?.totalClothes ?: 25).coerceAtLeast(1)
+                            val remainingAfter = sub?.newBalance ?: customer?.activeSubscription?.remainingClothes
+                            val excessCount = sub?.excessClothes ?: 0
+                            val ratio = ((remainingAfter ?: used).toFloat() / total.toFloat()).coerceIn(0f, 1f)
 
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -395,13 +398,13 @@ fun OrderDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Abonnement : ${sub?.planName ?: "Offre Active"}",
+                                            text = "Abonnement : ${sub?.planName ?: customer?.activeSubscription?.name ?: "Offre Active"}",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = InkSecondary
                                         )
                                         Text(
-                                            text = "$used / $total vêt.",
+                                            text = "-$used vêt. déduits",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = BrandText
@@ -421,6 +424,26 @@ fun OrderDetailScreen(
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .background(BrandBlue)
                                         )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (remainingAfter != null) "Solde restant : $remainingAfter / $total vêt." else "Forfait : $total vêt.",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = InkMuted
+                                        )
+                                        if (excessCount > 0) {
+                                            Text(
+                                                text = "Excès facturé : +$excessCount vêt.",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFD97706)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -444,6 +467,13 @@ fun OrderDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             val itemsList = order.items.orEmpty()
+                            val isSubOrderItems = order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)
+                            val subPlanLabel = order.subscriptionDetails?.planName ?: customer?.activeSubscription?.name ?: "Abonnement"
+                            val subInfoTag = if ((order.subscriptionDetails?.excessClothes ?: 0) > 0) {
+                                "Abo ($subPlanLabel) + Excès"
+                            } else {
+                                "Inclus ($subPlanLabel)"
+                            }
                             if (itemsList.isNotEmpty()) {
                                 itemsList.forEachIndexed { idx, item ->
                                     if (idx > 0) HorizontalDivider(color = appColors.divider)
@@ -459,10 +489,10 @@ fun OrderDetailScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         Text(
-                                            text = KlinUpRepository.formatFcfa(item.prix * item.quantite),
-                                            fontSize = 14.sp,
+                                            text = if (isSubOrderItems) subInfoTag else KlinUpRepository.formatFcfa(item.prix * item.quantite),
+                                            fontSize = if (isSubOrderItems) 12.5.sp else 14.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = InkPrimary
+                                            color = if (isSubOrderItems) BrandText else InkPrimary
                                         )
                                     }
                                 }
@@ -477,10 +507,10 @@ fun OrderDetailScreen(
                                         color = InkSecondary
                                     )
                                     Text(
-                                        text = KlinUpRepository.formatFcfa(order.prixTotal),
-                                        fontSize = 14.sp,
+                                        text = if (isSubOrderItems) subInfoTag else KlinUpRepository.formatFcfa(order.prixTotal),
+                                        fontSize = if (isSubOrderItems) 12.5.sp else 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = InkPrimary
+                                        color = if (isSubOrderItems) BrandText else InkPrimary
                                     )
                                 }
                             }

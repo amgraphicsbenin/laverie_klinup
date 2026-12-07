@@ -1574,12 +1574,21 @@ object KlinUpRepository {
             val hasPickupFlag = homePickup || effectivePickupFee > 0.0
             val hasDeliveryFlag = homeDelivery || effectiveDeliveryFee > 0.0
             val subDetails = if ((isSubOrder && activeSub != null) || hasPickupFlag || hasDeliveryFlag) {
+                val prevBal = activeSub?.remainingClothes?.coerceAtLeast(0)
+                val newBal = prevBal?.let { (it - coveredClothesCount).coerceAtLeast(0) }
+                val excClothes = if (isCashExcess) (totalClothesCount - coveredClothesCount).coerceAtLeast(0) else 0
                 SubscriptionDetails(
                     planName = if (isSubOrder) activeSub?.name else null,
                     vetementsUtilises = if (isSubOrder) coveredClothesCount else null,
                     vetementsInclus = if (isSubOrder) activeSub?.totalClothes else null,
                     usedClothes = if (isSubOrder) coveredClothesCount else null,
                     totalClothes = if (isSubOrder) activeSub?.totalClothes else null,
+                    previousBalance = if (isSubOrder) prevBal else null,
+                    newBalance = if (isSubOrder) newBal else null,
+                    clothesDeducted = if (isSubOrder) coveredClothesCount else null,
+                    excessMode = if (isCashExcess) "cash" else null,
+                    excessClothes = if (isCashExcess && excClothes > 0) excClothes else null,
+                    excessAmount = if (isCashExcess && excessAmount > 0.0) excessAmount else null,
                     livraisonGratuite = isFreeDelivery,
                     fraisRecuperation = if (effectivePickupFee > 0.0) effectivePickupFee else null,
                     withPickup = if (hasPickupFlag) true else null,
@@ -1650,13 +1659,11 @@ object KlinUpRepository {
                     remainingClothes = (activeSub.remainingClothes - coveredClothesCount).coerceAtLeast(0),
                     clothesWashed = (activeSub.clothesWashed ?: 0) + coveredClothesCount
                 )
-                runCatching {
-                    client.from("customers").update(CustomerSubscriptionPatch(activeSubscription = updatedSub)) {
-                        filter { eq("id", resolvedCustomer.id) }
-                    }
-                    _customers.value = _customers.value.map { c ->
-                        if (c.id == resolvedCustomer.id) c.copy(activeSubscription = updatedSub) else c
-                    }
+                _customers.value = _customers.value.map { c ->
+                    if (c.id == resolvedCustomer.id) c.copy(activeSubscription = updatedSub) else c
+                }
+                client.from("customers").update(CustomerSubscriptionPatch(activeSubscription = updatedSub)) {
+                    filter { eq("id", resolvedCustomer.id) }
                 }
             }
 

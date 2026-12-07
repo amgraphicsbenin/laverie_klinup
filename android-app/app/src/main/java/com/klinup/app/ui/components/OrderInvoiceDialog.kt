@@ -263,6 +263,8 @@ fun OrderInvoiceDialog(
                                     color = Color(0xFF334155),
                                     letterSpacing = 0.8.sp
                                 )
+                                val isSubInvoice = order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)
+                                val subInvoiceTag = "Inclus (${order.subscriptionDetails?.planName ?: "Abonnement"})"
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     itemsList.forEach { item ->
                                         Row(
@@ -278,16 +280,16 @@ fun OrderInvoiceDialog(
                                                     color = Color(0xFF1E293B)
                                                 )
                                                 Text(
-                                                    text = "${serviceLabel(item.service)} • ${KlinUpRepository.formatFcfa(item.prix)}/u",
+                                                    text = if (isSubInvoice) serviceLabel(item.service) else "${serviceLabel(item.service)} • ${KlinUpRepository.formatFcfa(item.prix)}/u",
                                                     fontSize = 10.sp,
                                                     color = Color(0xFF64748B)
                                                 )
                                             }
                                             Text(
-                                                text = KlinUpRepository.formatFcfa(item.prix * item.quantite),
-                                                fontSize = 12.sp,
+                                                text = if (isSubInvoice) subInvoiceTag else KlinUpRepository.formatFcfa(item.prix * item.quantite),
+                                                fontSize = if (isSubInvoice) 11.sp else 12.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF0F172A)
+                                                color = if (isSubInvoice) Color(0xFF16A34A) else Color(0xFF0F172A)
                                             )
                                         }
                                     }
@@ -328,7 +330,13 @@ fun OrderInvoiceDialog(
 
                             // ── Totaux ─────────────────────────────────
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                InvoiceAmountRow("Total Brut :", KlinUpRepository.formatFcfa(itemsSum), Color(0xFF555555), false)
+                                val isSubTotal = order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)
+                                InvoiceAmountRow(
+                                    label = "Total Brut :",
+                                    value = if (isSubTotal) "Inclus (Abonnement)" else KlinUpRepository.formatFcfa(itemsSum),
+                                    color = if (isSubTotal) Color(0xFF16A34A) else Color(0xFF555555),
+                                    bold = isSubTotal
+                                )
                                 if (isExpress) {
                                     InvoiceAmountRow("Majoration Express :", "Inclus", Color(0xFFD97706), true)
                                 }
@@ -494,16 +502,18 @@ fun printOrderInvoice(
     }
     val remaining = if (order.isSubscriptionOrder) 0.0 else max(0.0, netPrice - paidAmount)
 
+    val isSubHtml = order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)
+    val subHtmlTag = "Inclus (${escapeHtml(order.subscriptionDetails?.planName ?: "Abonnement")})"
     val itemsHtml = if (itemsList.isEmpty()) "" else {
         val rows = itemsList.joinToString("") { item ->
             """
             <tr>
               <td style="padding:5px 0;border-bottom:1px solid #f1f5f9;">
                 <div style="font-weight:600;color:#1e293b;">${item.quantite}x ${escapeHtml(item.article)}</div>
-                <div style="font-size:10px;color:#64748b;">${escapeHtml(serviceLabel(item.service))} • ${item.prix.roundToInt()} FCFA/u</div>
+                <div style="font-size:10px;color:#64748b;">${if (isSubHtml) escapeHtml(serviceLabel(item.service)) else "${escapeHtml(serviceLabel(item.service))} • ${item.prix.roundToInt()} FCFA/u"}</div>
               </td>
-              <td style="padding:5px 0;text-align:right;font-weight:700;border-bottom:1px solid #f1f5f9;">
-                ${(item.prix * item.quantite).roundToInt()} FCFA
+              <td style="padding:5px 0;text-align:right;font-weight:700;border-bottom:1px solid #f1f5f9;${if (isSubHtml) "color:#16a34a;" else ""}">
+                ${if (isSubHtml) subHtmlTag else "${(item.prix * item.quantite).roundToInt()} FCFA"}
               </td>
             </tr>
             """.trimIndent()
@@ -564,7 +574,7 @@ fun printOrderInvoice(
             </div>
             $itemsHtml
             <div style="margin-top:12px;">
-              <div class="row"><span>Total Brut :</span><strong>${itemsSum.roundToInt()} FCFA</strong></div>
+              <div class="row"><span>Total Brut :</span><strong style="${if (isSubHtml) "color:#16a34a;" else ""}">${if (isSubHtml) "Inclus (Abonnement)" else "${itemsSum.roundToInt()} FCFA"}</strong></div>
               ${if (order.niveauUrgence.equals("Express", true)) """<div class="row" style="color:#d97706;"><span>Majoration Express :</span><strong>Inclus</strong></div>""" else ""}
               ${if (KlinUpRepository.hasFreeDelivery(order)) """<div class="row" style="color:#16a34a;"><span>Livraison à domicile :</span><strong>Gratuite (0 FCFA)</strong></div>""" else if (order.fraisLivraison > 0.0) """<div class="row" style="color:#2563eb;"><span>Frais de livraison :</span><strong>+${order.fraisLivraison.roundToInt()} FCFA</strong></div>""" else ""}
               <div class="net"><span>Net à payer :</span><span>${if (order.isSubscriptionOrder) "0 FCFA (Abonnement)" else "${netPrice.roundToInt()} FCFA"}</span></div>
