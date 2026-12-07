@@ -1523,8 +1523,14 @@ export default function CustomersTab({
                             <strong style={{ fontSize: '0.92rem', color: 'var(--primary)', fontWeight: 800 }}>{activeCustomer.active_subscription.name}</strong>
                             {(() => {
                               const isExpired = activeCustomer.active_subscription.expires_at && new Date(activeCustomer.active_subscription.expires_at) < new Date();
+                              const isExhausted = Number(activeCustomer.active_subscription.remaining_clothes || 0) <= 0 || activeCustomer.active_subscription.statut === 'epuise';
                               return (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                  {isExhausted && (
+                                    <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#ef4444', background: 'rgba(239, 68, 68, 0.12)', padding: '0.1rem 0.4rem', borderRadius: '6px' }}>
+                                      Épuisé
+                                    </span>
+                                  )}
                                   {isExpired && (
                                     <span style={{ fontSize: '0.65rem', fontWeight: 800, color: '#ef4444', background: 'rgba(239, 68, 68, 0.12)', padding: '0.1rem 0.4rem', borderRadius: '6px' }}>
                                       Expiré

@@ -231,7 +231,11 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
       alert("Ce client ne possède pas d'abonnement actif. Veuillez d'abord lui souscrire et régler un forfait d'abonnement ou changer de mode de règlement.");
       return;
     }
-    if (subscribePlanId && activeCustomer && !activeCustomer.active_subscription) {
+    if (isPayingWithExistingSub && (remainingSubClothes <= 0 || activeCustomer?.active_subscription?.statut === 'epuise')) {
+      alert("Cet abonnement est épuisé (0 vêtement restant). Veuillez souscrire un nouvel abonnement ou changer de mode de règlement.");
+      return;
+    }
+    if (subscribePlanId && activeCustomer && (!activeCustomer.active_subscription || Number(activeCustomer.active_subscription.remaining_clothes || 0) <= 0 || activeCustomer.active_subscription.statut === 'epuise')) {
       const planToPay = catalog.find(c => c.id === subscribePlanId && (c.categorie === 'abonnement' || c.service === 'abonnement'));
       if (planToPay) {
         setPendingSubPaymentPlan(planToPay);
@@ -481,7 +485,7 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
             {/* Zone d'abonnement dynamique matching subCard */}
             {activeCustomer && (
               <div style={{ marginTop: '4px', marginBottom: '8px', zIndex: 10 }}>
-                {activeCustomer.active_subscription ? (
+                {activeCustomer.active_subscription && Number(activeCustomer.active_subscription.remaining_clothes || 0) > 0 && activeCustomer.active_subscription.statut !== 'epuise' ? (
                   <div style={{
                     backgroundColor: 'rgba(0, 44, 247, 0.04)',
                     border: '1.5px solid rgba(0, 44, 247, 0.1)',
@@ -665,7 +669,9 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
                     padding: '12px'
                   }}>
                     <label style={{ fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px', display: 'block' }}>
-                      Souscrire immédiatement à un abonnement (paiement requis avant commande) :
+                      {activeCustomer.active_subscription
+                        ? 'Abonnement épuisé (0 vêt. restant) — Souscrire un nouvel abonnement :'
+                        : 'Souscrire immédiatement à un abonnement (paiement requis avant commande) :'}
                     </label>
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                       <select

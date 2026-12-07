@@ -881,10 +881,10 @@ fun CustomerDetailScreen(
                                         color = InkPrimary
                                     )
                                     Text(
-                                        text = "$remaining / $total vêt.",
+                                        text = if (activeSub.isExhausted) "$remaining / $total vêt. • Épuisé" else "$remaining / $total vêt.",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = BrandText
+                                        color = if (activeSub.isExhausted) appColors.redText else BrandText
                                     )
                                 }
                                 Box(

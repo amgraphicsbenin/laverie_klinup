@@ -294,7 +294,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
     }
 
     val isSubscriptionPayment = paymentOption.key == "abonnement"
-    val activeSubForExcess = selectedCustomer?.activeSubscription
+    val activeSubForExcess = selectedCustomer?.activeSubscription?.takeIf { !it.isExhausted }
     val excessClothesCount = if (isSubscriptionPayment && activeSubForExcess != null) {
         (totalCount - activeSubForExcess.remainingClothes).coerceAtLeast(0)
     } else 0
@@ -1308,7 +1308,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                             modifier = Modifier.padding(12.dp)
                                         )
                                     }
-                                } else if (activeSub != null) {
+                                } else if (activeSub != null && !activeSub.isExhausted) {
                                     val hasEnough = activeSub.remainingClothes >= totalCount
                                     val afterCount = (activeSub.remainingClothes - totalCount).coerceAtLeast(0)
                                     val totalQuota = activeSub.totalClothes.coerceAtLeast(1)
@@ -1636,7 +1636,11 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                             verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Text(
-                                                text = "${cust.fullName} n'a pas d'abonnement actif",
+                                                text = if (cust.activeSubscription?.isExhausted == true) {
+                                                    "L'abonnement de ${cust.fullName} est épuisé (0 vêt. restant)"
+                                                } else {
+                                                    "${cust.fullName} n'a pas d'abonnement actif"
+                                                },
                                                 fontSize = 13.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = InkPrimary
@@ -1964,6 +1968,10 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                     val sub = selectedCustomer?.activeSubscription
                                     if (sub == null) {
                                         errorMessage = "Ce client ne possède pas d'abonnement actif. Veuillez lui souscrire un forfait ou changer de mode de règlement."
+                                        return@Button
+                                    }
+                                    if (sub.isExhausted) {
+                                        errorMessage = "Cet abonnement est épuisé (0 vêtement restant). Veuillez souscrire un nouvel abonnement ou changer de mode de règlement."
                                         return@Button
                                     }
                                     if (sub.remainingClothes < totalCount && excessMode != "cash") {

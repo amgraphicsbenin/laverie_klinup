@@ -1734,6 +1734,9 @@ export const dbEngine = {
       // Commande couverte par un forfait existant : les vêtements sont déjà réglés
       const sub = (customer as any).active_subscription;
       const prevRemaining = Number(sub.remaining_clothes || 0);
+      if (prevRemaining <= 0 || sub.statut === 'epuise') {
+        throw new Error("Cet abonnement est épuisé (0 vêtement restant). Veuillez souscrire un nouvel abonnement ou choisir un autre mode de règlement.");
+      }
       const excessMode = (orderData as any).excess_mode;
       const excessAmount = Number((orderData as any).excess_amount || 0);
       const isCashExcess = prevRemaining < totalClothes && excessMode === 'cash';
@@ -1747,6 +1750,9 @@ export const dbEngine = {
 
       sub.remaining_clothes = Math.max(0, prevRemaining - clothesCoveredBySub);
       sub.clothes_washed = (Number(sub.clothes_washed || 0) + clothesCoveredBySub);
+      if (sub.remaining_clothes <= 0) {
+        sub.statut = 'epuise';
+      }
 
       // Seuls les frais de livraison / récupération (et l'excès éventuel) sont dus en numéraire
       const hasFreeDelivery = dbEngine.isCustomerFreeDeliverySubscription(customer);

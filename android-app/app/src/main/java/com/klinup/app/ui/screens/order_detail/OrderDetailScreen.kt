@@ -468,12 +468,7 @@ fun OrderDetailScreen(
                         ) {
                             val itemsList = order.items.orEmpty()
                             val isSubOrderItems = order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)
-                            val subPlanLabel = order.subscriptionDetails?.planName ?: customer?.activeSubscription?.name ?: "Abonnement"
-                            val subInfoTag = if ((order.subscriptionDetails?.excessClothes ?: 0) > 0) {
-                                "Abo ($subPlanLabel) + Excès"
-                            } else {
-                                "Inclus ($subPlanLabel)"
-                            }
+                            val subInfoTag = "Abonnement"
                             if (itemsList.isNotEmpty()) {
                                 itemsList.forEachIndexed { idx, item ->
                                     if (idx > 0) HorizontalDivider(color = appColors.divider)

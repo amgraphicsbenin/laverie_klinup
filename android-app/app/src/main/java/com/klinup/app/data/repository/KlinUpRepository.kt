@@ -1544,10 +1544,13 @@ object KlinUpRepository {
             val isSubOrder = modeReglement.equals("abonnement", ignoreCase = true)
             val totalClothesCount = selectedItems.sumOf { it.quantite }.coerceAtLeast(0)
             val activeSub = resolvedCustomer.activeSubscription
-            val isCashExcess = isSubOrder && activeSub != null && activeSub.remainingClothes < totalClothesCount && excessMode == "cash"
+            val isCashExcess = isSubOrder && activeSub != null && !activeSub.isExhausted && activeSub.remainingClothes < totalClothesCount && excessMode == "cash"
             if (isSubOrder) {
                 if (activeSub == null) {
                     throw IllegalStateException("Ce client ne possède pas d'abonnement actif. Veuillez lui souscrire un forfait.")
+                }
+                if (activeSub.isExhausted) {
+                    throw IllegalStateException("Cet abonnement est épuisé (0 vêtement restant). Veuillez souscrire un nouvel abonnement ou changer de mode de règlement.")
                 }
                 if (activeSub.remainingClothes < totalClothesCount && !isCashExcess) {
                     throw IllegalStateException(
@@ -1655,9 +1658,11 @@ object KlinUpRepository {
 
             // Déduire le nombre de vêtements de l'abonnement actif si paiement par abonnement
             if (isSubOrder && activeSub != null && coveredClothesCount > 0) {
+                val newRemaining = (activeSub.remainingClothes - coveredClothesCount).coerceAtLeast(0)
                 val updatedSub = activeSub.copy(
-                    remainingClothes = (activeSub.remainingClothes - coveredClothesCount).coerceAtLeast(0),
-                    clothesWashed = (activeSub.clothesWashed ?: 0) + coveredClothesCount
+                    remainingClothes = newRemaining,
+                    clothesWashed = (activeSub.clothesWashed ?: 0) + coveredClothesCount,
+                    statut = if (newRemaining <= 0) "epuise" else (activeSub.statut ?: "actif")
                 )
                 _customers.value = _customers.value.map { c ->
                     if (c.id == resolvedCustomer.id) c.copy(activeSubscription = updatedSub) else c

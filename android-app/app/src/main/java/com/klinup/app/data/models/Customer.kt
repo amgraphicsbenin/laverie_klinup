@@ -14,8 +14,14 @@ data class ActiveSubscription(
     @SerialName("subscribed_at") val subscribedAt: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("end_date") val endDate: String? = null,
-    @SerialName("livraison_gratuite") val livraisonGratuite: Boolean = false
-)
+    @SerialName("livraison_gratuite") val livraisonGratuite: Boolean = false,
+    val statut: String? = null
+) {
+    val isExhausted: Boolean
+        get() = remainingClothes <= 0 ||
+            statut.equals("epuise", ignoreCase = true) ||
+            statut.equals("épuisé", ignoreCase = true)
+}
 
 @Serializable
 data class Customer(
