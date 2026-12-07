@@ -268,14 +268,6 @@ export default function OrderFormModal({ visible, onClose, onShowSuccess, refres
       ? 0
       : (parseFloat(orderAvance) || 0);
 
-    if (hasSubExcess && excessMode === 'cash') {
-      const minExcessPayment = Math.max(0, excessAmount - discountAmount);
-      if (finalAvance < minExcessPayment) {
-        alert(`Paiement de l'excès obligatoire : veuillez saisir une avance d'au moins ${formatPrice(minExcessPayment)} pour régler l'excédent de ${excessClothesCount} vêtement(s).`);
-        return;
-      }
-    }
-
     if (finalModeReglement === 'Mobile Money') {
       const ref = momoRefNumber.trim();
       if (!ref) {

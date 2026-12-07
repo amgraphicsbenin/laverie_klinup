@@ -321,13 +321,12 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
         }
     }
 
-    LaunchedEffect(isSubscriptionPayment, isCashExcess, excessItemsAmount) {
+    LaunchedEffect(isSubscriptionPayment, isCashExcess) {
         if (isSubscriptionPayment && !isCashExcess) {
             advanceText = "0"
             reductionText = "0"
             urgency = "Normal"
         } else if (isSubscriptionPayment && isCashExcess) {
-            advanceText = excessItemsAmount.toInt().toString()
             reductionText = "0"
             urgency = "Normal"
         }
@@ -1198,7 +1197,7 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                     Text(
                                         text = when {
                                             disableAdvance -> "Avance (Bloqué)"
-                                            isCashExcess -> "Avance * (Excès requis)"
+                                            isCashExcess -> "Avance excès (FCFA)"
                                             else -> "Avance (FCFA)"
                                         },
                                         fontSize = 13.sp,
@@ -1986,13 +1985,6 @@ fun OrderCreateScreen(onOrderCreated: () -> Unit) {
                                     if (sub.remainingClothes < totalCount && excessMode != "cash") {
                                         errorMessage = "Solde d'abonnement insuffisant (${sub.remainingClothes} vêt. restant(s) pour $totalCount demandé(s)). Souscrivez un nouvel abonnement ou choisissez « Espèce / Facture »."
                                         return@Button
-                                    }
-                                    if (isCashExcess) {
-                                        val requiredExcess = (excessItemsAmount - reductionAmount).coerceAtLeast(0.0)
-                                        if (advanceAmount < requiredExcess) {
-                                            errorMessage = "Paiement de l'excès obligatoire (${KlinUpRepository.formatFcfa(requiredExcess)} minimum requis)."
-                                            return@Button
-                                        }
                                     }
                                 }
                                 if (((homeDelivery && !isFreeDelivery) || homePickup) && !hasValidOrderLocation) {

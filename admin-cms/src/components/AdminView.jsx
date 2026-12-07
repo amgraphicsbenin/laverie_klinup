@@ -2260,9 +2260,11 @@ export default function AdminView({ activeTab, onManageStaff }) {
     const avance = Number(order.avance_payee || order.avance || 0);
     const remainingToPay = Math.max(0, total - avance);
     const isSubscriptionOrder = !!order.is_subscription_order || order.mode_reglement === 'abonnement' || order.pay_with_subscription;
+    const hasUnpaidSubExcess = isSubscriptionOrder && (order.subscription_details?.excess_mode === 'cash' || total > 0);
+    const effectiveRemainingToPay = (isSubscriptionOrder && !hasUnpaidSubExcess) ? 0 : remainingToPay;
     const deliveryFeeRequired = requiresDeliveryFeeOnCompletion(order, finalStatus);
 
-    if (!deliveryFeeRequired && (remainingToPay <= 0 || isSubscriptionOrder)) {
+    if (!deliveryFeeRequired && (effectiveRemainingToPay <= 0)) {
       if (await confirm(`Confirmer le passage de la commande ${order.identifiant_unique_marquage} vers le statut "${getOrderStatusLabel(finalStatus)}"?`)) {
         try {
           await db.updateOrderStatus(order.id, finalStatus);
@@ -2287,7 +2289,7 @@ export default function AdminView({ activeTab, onManageStaff }) {
         }
       }
     } else {
-      const baseRemaining = isSubscriptionOrder ? 0 : remainingToPay;
+      const baseRemaining = effectiveRemainingToPay;
       const suggestedFee = deliveryFeeRequired ? getSuggestedDeliveryFee(order) : 0;
       setDelivOrder(order);
       setDelivPaymentMethod('especes');
@@ -2302,7 +2304,8 @@ export default function AdminView({ activeTab, onManageStaff }) {
 
     const paidVal = Number(delivAmountPaid || 0);
     const isSubscriptionOrder = !!delivOrder.is_subscription_order || delivOrder.mode_reglement === 'abonnement' || delivOrder.pay_with_subscription;
-    const baseRemaining = isSubscriptionOrder
+    const hasUnpaidSubExcess = isSubscriptionOrder && (delivOrder.subscription_details?.excess_mode === 'cash' || Number(delivOrder.prix_total || delivOrder.total || 0) > 0);
+    const baseRemaining = (isSubscriptionOrder && !hasUnpaidSubExcess)
       ? 0
       : Math.max(0, Number(delivOrder.prix_total || delivOrder.total || 0) - Number(delivOrder.avance_payee || delivOrder.avance || 0));
     const deliveryFeeRequired = requiresDeliveryFeeOnCompletion(delivOrder, delivFinalStatus);
@@ -2489,11 +2492,13 @@ export default function AdminView({ activeTab, onManageStaff }) {
     const avance = Number(order.avance_payee || order.avance || 0);
     const remainingToPay = Math.max(0, total - avance);
     const isSubscriptionOrder = !!order.is_subscription_order || order.mode_reglement === 'abonnement' || order.pay_with_subscription;
+    const hasUnpaidSubExcess = isSubscriptionOrder && (order.subscription_details?.excess_mode === 'cash' || total > 0);
+    const effectiveRemaining = (isSubscriptionOrder && !hasUnpaidSubExcess) ? 0 : remainingToPay;
 
     const requiresLavageOrBeyond = ['en_cours_lavage', 'en_cours_repassage', 'pret', 'a_livrer', 'a_recuperer', 'en_cours_livraison', 'restitue'].includes(nextStatus);
     const deliveryFeeRequired = requiresDeliveryFeeOnCompletion(order, nextStatus);
 
-    if (deliveryFeeRequired || (requiresLavageOrBeyond && remainingToPay > 0 && !isSubscriptionOrder)) {
+    if (deliveryFeeRequired || (requiresLavageOrBeyond && effectiveRemaining > 0)) {
       handleStartDelivery(order, nextStatus);
       return;
     }
@@ -4553,7 +4558,8 @@ export default function AdminView({ activeTab, onManageStaff }) {
 
               {(() => {
                 const isSub = !!delivOrder.is_subscription_order || delivOrder.mode_reglement === 'abonnement' || delivOrder.pay_with_subscription;
-                const baseRemaining = isSub ? 0 : Math.max(0, Number(delivOrder.prix_total || delivOrder.total || 0) - Number(delivOrder.avance_payee || delivOrder.avance || 0));
+                const hasUnpaidSubExcess = isSub && (delivOrder.subscription_details?.excess_mode === 'cash' || Number(delivOrder.prix_total || delivOrder.total || 0) > 0);
+                const baseRemaining = (isSub && !hasUnpaidSubExcess) ? 0 : Math.max(0, Number(delivOrder.prix_total || delivOrder.total || 0) - Number(delivOrder.avance_payee || delivOrder.avance || 0));
                 const deliveryFeeRequired = requiresDeliveryFeeOnCompletion(delivOrder, delivFinalStatus);
                 const suggestedFee = deliveryFeeRequired ? getSuggestedDeliveryFee(delivOrder) : 0;
                 const totalToCollect = baseRemaining + suggestedFee;

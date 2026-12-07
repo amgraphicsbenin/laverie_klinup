@@ -1349,9 +1349,18 @@ object KlinUpRepository {
 
     fun requiresRemainingPayment(order: Order, targetStatus: String): Boolean {
         if (requiresDeliveryFeeOnCompletion(order, targetStatus)) return true
-        if (targetStatus !in setOf("a_recuperer", "a_livrer", "en_cours_livraison", "restitue")) return false
-        if (order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)) return false
+        val isSubOrder = order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)
+        val hasCashExcess = isSubOrder && (order.subscriptionDetails?.excessMode == "cash" || order.prixTotal > 0.0)
         val remaining = (order.prixTotal - order.avancePayee).coerceAtLeast(0.0)
+        if (hasCashExcess && remaining > 0.0) {
+            return targetStatus in setOf(
+                "en_cours_lavage", "lavage_cours",
+                "en_cours_repassage", "repassage_cours",
+                "pret", "a_recuperer", "a_livrer", "en_cours_livraison", "restitue"
+            )
+        }
+        if (targetStatus !in setOf("a_recuperer", "a_livrer", "en_cours_livraison", "restitue")) return false
+        if (isSubOrder) return false
         return remaining > 0.0
     }
 
@@ -1573,12 +1582,6 @@ object KlinUpRepository {
             val grossTotal = itemsTotal + expressFee.coerceAtLeast(0.0) + effectiveDeliveryFee + pickupFee.coerceAtLeast(0.0)
             val total = (grossTotal - reduction).coerceAtLeast(0.0)
             val effectiveAdvance = if (isSubOrder && !isCashExcess && total <= 0.0) 0.0 else avancePayee.coerceAtLeast(0.0)
-            if (isCashExcess) {
-                val requiredExcess = (excessAmount - reduction).coerceAtLeast(0.0)
-                if (effectiveAdvance < requiredExcess) {
-                    throw IllegalStateException("Le paiement de l'excès (${formatFcfa(requiredExcess)}) est obligatoire.")
-                }
-            }
             val effectivePickupFee = pickupFee.coerceAtLeast(0.0)
             val hasPickupFlag = homePickup || effectivePickupFee > 0.0
             val hasDeliveryFlag = homeDelivery || effectiveDeliveryFee > 0.0

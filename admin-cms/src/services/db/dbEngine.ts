@@ -1744,13 +1744,6 @@ export const dbEngine = {
       if (prevRemaining < totalClothes && !isCashExcess) {
         throw new Error(`Solde d'abonnement insuffisant. Requis : ${totalClothes} vêtements, Disponible : ${prevRemaining} vêtements.`);
       }
-      if (isCashExcess) {
-        const minExcessPayment = Math.max(0, excessAmount - discountAmount);
-        const paidAvance = Number(orderData.avance_payee || orderData.avance || 0);
-        if (paidAvance < minExcessPayment) {
-          throw new Error(`Paiement de l'excès obligatoire (${minExcessPayment.toLocaleString('fr-FR')} FCFA minimum requis).`);
-        }
-      }
 
       const clothesCoveredBySub = isCashExcess ? prevRemaining : totalClothes;
       const excessClothes = isCashExcess ? (totalClothes - prevRemaining) : 0;

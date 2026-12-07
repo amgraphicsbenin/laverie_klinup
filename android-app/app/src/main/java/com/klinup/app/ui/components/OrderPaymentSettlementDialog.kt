@@ -57,7 +57,8 @@ fun OrderPaymentSettlementDialog(
 ) {
     val colors = MaterialTheme.klinUpColors
     val isSubscriptionOrder = order.isSubscriptionOrder || order.modeReglement.equals("abonnement", ignoreCase = true)
-    val baseRemaining = if (isSubscriptionOrder) 0.0 else (order.prixTotal - order.avancePayee).coerceAtLeast(0.0)
+    val hasUnpaidSubExcess = isSubscriptionOrder && (order.subscriptionDetails?.excessMode == "cash" || order.prixTotal > 0.0)
+    val baseRemaining = if (isSubscriptionOrder && !hasUnpaidSubExcess) 0.0 else (order.prixTotal - order.avancePayee).coerceAtLeast(0.0)
     val isDeliveryFeeRequired = KlinUpRepository.requiresDeliveryFeeOnCompletion(order, targetStatus)
     val suggestedDeliveryFee = if (isDeliveryFeeRequired) KlinUpRepository.suggestedDeliveryFeeForOrder(order) else 0.0
     val totalRequired = baseRemaining + suggestedDeliveryFee
@@ -69,8 +70,11 @@ fun OrderPaymentSettlementDialog(
     var errorMessage by remember(order.id, targetStatus) { mutableStateOf<String?>(null) }
 
     val actionTitle = when {
+        hasUnpaidSubExcess && baseRemaining > 0.0 && isDeliveryFeeRequired -> "Règlement excès & frais de livraison"
+        hasUnpaidSubExcess && baseRemaining > 0.0 -> "Règlement de l'excès abonnement"
         isDeliveryFeeRequired && baseRemaining > 0.0 -> "Règlement solde & frais de livraison"
         isDeliveryFeeRequired -> "Paiement des frais de livraison"
+        targetStatus in setOf("en_cours_lavage", "lavage_cours", "en_cours_repassage", "repassage_cours") -> "Règlement avant démarrage"
         targetStatus == "a_recuperer" -> "Règlement avant retrait sur place"
         targetStatus == "a_livrer" -> "Règlement pour mise en livraison"
         targetStatus == "en_cours_livraison" -> "Règlement avant départ livraison"
@@ -114,7 +118,11 @@ fun OrderPaymentSettlementDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Total commande :", fontSize = 12.sp, color = colors.inkSecondary)
+                            Text(
+                                text = if (hasUnpaidSubExcess) "Excès à régler :" else "Total commande :",
+                                fontSize = 12.sp,
+                                color = colors.inkSecondary
+                            )
                             Text(KlinUpRepository.formatFcfa(order.prixTotal), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.inkPrimary)
                         }
                         Row(
